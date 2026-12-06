@@ -1,0 +1,36 @@
+# Rust / Cargo build outputs
+/target
+**/*.rs.bk
+
+# Precompiled local build staging
+/resources/workflows/precompiled
+
+# Editor, IDE & OS metadata
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Environment & local secrets
+.env
+.env.*
+*.pem
+*.key
+
+# Local packaging & archive outputs
+/debian
+/pkg-staging
+*.deb
+*.ddeb
+*.buildinfo
+*.changes
+*.tar.gz
+*.tar.xz
+*.tar.zst
+
+# MukutistSh & local test caches
+/.mukti
+/.superpowers
