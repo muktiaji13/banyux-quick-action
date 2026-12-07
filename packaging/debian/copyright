@@ -1,0 +1,33 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: banyux-quick-action
+Upstream-Contact: Mukutist <banyux-dev@mukutist.my.id>
+Source: https://mukutist.my.id
+
+Files: *
+Copyright: 2026 Mukutist <banyux-dev@mukutist.my.id>
+License: GPL-3.0+
+
+Files: Cargo.toml Cargo.lock
+Copyright: 2026 Mukutist <banyux-dev@mukutist.my.id>
+Comment: Links mukutistsh 0.1.0 from crates.io (Copyright 2026 muktiaji13, MIT License, compatible with GPL-3.0-or-later).
+License: GPL-3.0+ and Expat
+
+License: GPL-3.0+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ On Debian and Ubuntu systems, the full text of the GNU General Public
+ License version 3 can be found in /usr/share/common-licenses/GPL-3.
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining a copy
+ of this software and associated documentation files (the "Software"), to deal
+ in the Software without restriction, including without limitation the rights
+ to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ copies of the Software, and to permit persons to whom the Software is
+ furnished to do so, subject to the following conditions:
+ .
+ The above copyright notice and this permission notice shall be included in all
+ copies or substantial portions of the Software.

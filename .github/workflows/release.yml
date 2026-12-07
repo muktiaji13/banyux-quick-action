@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]*'
+
+permissions: {}
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-verify:
+    name: Verify, Test & Package (Ubuntu 24.04 amd64)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify Git tag matches Cargo.toml version
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          CARGO_VER="$(awk -F'"' '/^version = / { print $2; exit }' Cargo.toml)"
+          if [[ "${TAG_NAME}" != "v${CARGO_VER}" && "${TAG_NAME}" != "v${CARGO_VER}-"* ]]; then
+            echo "Tag ${TAG_NAME} does not match Cargo.toml ${CARGO_VER}" >&2
+            exit 1
+          fi
+          echo "APP_VERSION=${CARGO_VER}" >> "${GITHUB_ENV}"
+
+      - name: Install Ubuntu 24.04 GTK4, Go, C/C++, SQLite, and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            golang-go \
+            python3 \
+            sqlite3 \
+            pkg-config \
+            libgtk-4-dev \
+            librsvg2-common \
+            gtk-update-icon-cache \
+            hicolor-icon-theme \
+            gsettings-desktop-schemas \
+            desktop-file-utils \
+            dpkg-dev \
+            xvfb \
+            xauth \
+            dbus-daemon \
+            dbus-x11
+
+      - name: Install stable Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
+          rustup default stable
+
+      - name: Check formatting and Clippy lints
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Build path-remapped release binary & precompile .mkti workflows
+        run: |
+          CARGO_HOME_DIR="${CARGO_HOME:-${HOME}/.cargo}"
+          RUSTUP_HOME_DIR="${RUSTUP_HOME:-${HOME}/.rustup}"
+          RUSTFLAGS="--remap-path-prefix=${HOME}=~ --remap-path-prefix=${CARGO_HOME_DIR}=~/.cargo --remap-path-prefix=${RUSTUP_HOME_DIR}=~/.rustup --remap-path-prefix=${GITHUB_WORKSPACE}=." \
+            cargo build --release --locked
+          ./scripts/precompile-workflows.sh
+
+      - name: Run full test & Xvfb GTK4 lifecycle suites
+        env:
+          GDK_BACKEND: x11
+          GSK_RENDERER: cairo
+          GTK_A11Y: none
+          NO_AT_BRIDGE: "1"
+        run: |
+          cargo test --locked --test search_and_ranking_tests --test desktop_and_providers_tests --test filesystem_search_tests --test config_and_custom_actions_tests --test security_adversarial_tests --test workflow_mukutistsh_tests --test performance_budget_tests
+          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test gtk_ui_lifecycle_tests
+
+      - name: Build & verify release assets (.deb, .tar.gz, INSTALL.md, SHA256SUMS)
+        run: |
+          ./scripts/build-release-assets.sh --out-dir target/release-assets --binary target/release/banyux-quick-action
+          DEB_FILE="target/release-assets/banyux-quick-action_${APP_VERSION}_amd64.deb"
+          (cd target/release-assets && sha256sum -c SHA256SUMS)
+          sudo apt-get install -y "./${DEB_FILE}"
+          dpkg --verify banyux-quick-action
+          /usr/bin/banyux-quick-action --version
+          /usr/bin/banyux-quick-action --doctor
+          sudo apt-get remove -y banyux-quick-action
+
+      - name: Upload verified release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: banyux-quick-action-assets-amd64
+          path: |
+            target/release-assets/banyux-quick-action_${{ env.APP_VERSION }}_amd64.deb
+            target/release-assets/banyux-quick-action-linux-amd64.tar.gz
+            target/release-assets/SHA256SUMS
+            target/release-assets/INSTALL.md
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-and-verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: banyux-quick-action-assets-amd64
+          path: dist-assets
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG_NAME="${GITHUB_REF_NAME}"
+          NOTES_FILE="packaging/release/RELEASE_NOTES_${TAG_NAME}.md"
+          if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${TAG_NAME}" dist-assets/* --repo "${GITHUB_REPOSITORY}" --clobber
+          elif [[ -f "${NOTES_FILE}" ]]; then
+            gh release create "${TAG_NAME}" dist-assets/* --repo "${GITHUB_REPOSITORY}" --verify-tag --title "BANYUX Quick Action ${TAG_NAME}" --notes-file "${NOTES_FILE}"
+          else
+            gh release create "${TAG_NAME}" dist-assets/* --repo "${GITHUB_REPOSITORY}" --verify-tag --title "BANYUX Quick Action ${TAG_NAME}" --generate-notes
+          fi

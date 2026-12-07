@@ -7,6 +7,32 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type RecentBoostMap = BTreeMap<String, u32>;
 
+#[derive(Debug, Clone)]
+pub struct PrecomputedItem {
+    pub item: ActionItem,
+    pub title_lc: String,
+    pub desc_lc: String,
+    pub kw_lc: Vec<String>,
+}
+
+impl PrecomputedItem {
+    pub fn from_item(item: ActionItem) -> Self {
+        let title_lc = item.title.to_ascii_lowercase();
+        let desc_lc = item.description.to_ascii_lowercase();
+        let kw_lc = item
+            .keywords
+            .iter()
+            .map(|k| k.to_ascii_lowercase())
+            .collect();
+        Self {
+            item,
+            title_lc,
+            desc_lc,
+            kw_lc,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MatchTier {
     EmptyBrowse,
@@ -25,12 +51,13 @@ pub struct ScoredItem {
     pub score: u32,
 }
 
-pub fn score_item(
-    item: &ActionItem,
+pub fn score_precomputed(
+    entry: &PrecomputedItem,
     query: &ParsedQuery,
     favs: &BTreeSet<String>,
     recents: &RecentBoostMap,
-) -> Option<ScoredItem> {
+) -> Option<(MatchTier, u32)> {
+    let item = &entry.item;
     let fav_bonus: u32 = if favs.contains(&item.id) { 500 } else { 0 };
     let recent_bonus: u32 = recents.get(&item.id).copied().unwrap_or(0).min(300);
     let avail_bonus: u32 = if item.availability.is_available() {
@@ -44,27 +71,16 @@ pub fn score_item(
             .saturating_add(fav_bonus)
             .saturating_add(recent_bonus)
             .saturating_add(avail_bonus);
-        return Some(ScoredItem {
-            item: item.clone(),
-            tier: MatchTier::EmptyBrowse,
-            score: base,
-        });
+        return Some((MatchTier::EmptyBrowse, base));
     }
 
-    let title_lc = item.title.to_ascii_lowercase();
-    let desc_lc = item.description.to_ascii_lowercase();
-    let kw_lc: Vec<String> = item
-        .keywords
-        .iter()
-        .map(|k| k.to_ascii_lowercase())
-        .collect();
+    let title_lc = entry.title_lc.as_str();
+    let desc_lc = entry.desc_lc.as_str();
+    let kw_lc = &entry.kw_lc;
 
-    // Every token must match somewhere in title, keywords, or description
     for tok in &query.tokens {
-        let in_title = title_lc.contains(tok.as_str());
-        let in_kw = kw_lc.iter().any(|k| k.contains(tok.as_str()));
-        let in_desc = desc_lc.contains(tok.as_str());
-        if !in_title && !in_kw && !in_desc {
+        let t = tok.as_str();
+        if !title_lc.contains(t) && !kw_lc.iter().any(|k| k.contains(t)) && !desc_lc.contains(t) {
             return None;
         }
     }
@@ -75,12 +91,12 @@ pub fn score_item(
     } else if title_lc.starts_with(full_q) {
         let len_bonus = 80u32.saturating_sub((title_lc.len().saturating_sub(full_q.len())) as u32);
         (MatchTier::PrefixTitle, 8_000u32.saturating_add(len_bonus))
-    } else if matches_word_boundary(&title_lc, full_q)
+    } else if matches_word_boundary(title_lc, full_q)
         || (query.tokens.len() > 1
             && query
                 .tokens
                 .iter()
-                .all(|t| matches_word_boundary(&title_lc, t)))
+                .all(|t| matches_word_boundary(title_lc, t)))
     {
         (MatchTier::WordBoundaryTitle, 6_000u32)
     } else if title_lc.contains(full_q)
@@ -108,10 +124,21 @@ pub fn score_item(
         .saturating_add(recent_bonus)
         .saturating_add(avail_bonus);
 
+    Some((tier, total_score))
+}
+
+pub fn score_item(
+    item: &ActionItem,
+    query: &ParsedQuery,
+    favs: &BTreeSet<String>,
+    recents: &RecentBoostMap,
+) -> Option<ScoredItem> {
+    let pre = PrecomputedItem::from_item(item.clone());
+    let (tier, score) = score_precomputed(&pre, query, favs, recents)?;
     Some(ScoredItem {
-        item: item.clone(),
+        item: pre.item,
         tier,
-        score: total_score,
+        score,
     })
 }
 

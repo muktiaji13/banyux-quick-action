@@ -3,12 +3,15 @@
 
 use crate::model::{ActionCategory, ActionItem};
 use crate::search::query::parse_query;
-use crate::search::ranking::{score_item, RecentBoostMap, ScoredItem};
+use crate::search::ranking::{
+    score_precomputed, MatchTier, PrecomputedItem, RecentBoostMap, ScoredItem,
+};
 use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default)]
 pub struct SearchEngine {
-    items: Vec<ActionItem>,
+    raw_items: Vec<ActionItem>,
+    entries: Vec<PrecomputedItem>,
     favorites: BTreeSet<String>,
     recents: RecentBoostMap,
 }
@@ -19,11 +22,16 @@ impl SearchEngine {
     }
 
     pub fn set_items(&mut self, items: Vec<ActionItem>) {
-        self.items = items;
+        self.entries = items
+            .iter()
+            .cloned()
+            .map(PrecomputedItem::from_item)
+            .collect();
+        self.raw_items = items;
     }
 
     pub fn items(&self) -> &[ActionItem] {
-        &self.items
+        &self.raw_items
     }
 
     pub fn set_favorites(&mut self, favs: BTreeSet<String>) {
@@ -39,7 +47,7 @@ impl SearchEngine {
     }
 
     pub fn item_count(&self) -> usize {
-        self.items.len()
+        self.entries.len()
     }
 
     pub fn search(
@@ -48,28 +56,43 @@ impl SearchEngine {
         category_override: Option<ActionCategory>,
         limit: usize,
     ) -> Vec<ScoredItem> {
-        if limit == 0 {
+        if limit == 0 || self.entries.is_empty() {
             return Vec::new();
         }
         let parsed = parse_query(raw_query);
         let effective_cat = parsed.category_prefix.or(category_override);
 
-        let mut scored: Vec<ScoredItem> = self
-            .items
-            .iter()
-            .filter(|item| effective_cat.is_none_or(|c| item.category == c))
-            .filter_map(|item| score_item(item, &parsed, &self.favorites, &self.recents))
-            .collect();
+        let mut hits: Vec<(usize, MatchTier, u32)> = Vec::with_capacity(64);
+        for (idx, entry) in self.entries.iter().enumerate() {
+            if effective_cat.is_some_and(|c| entry.item.category != c) {
+                continue;
+            }
+            if let Some((tier, score)) =
+                score_precomputed(entry, &parsed, &self.favorites, &self.recents)
+            {
+                hits.push((idx, tier, score));
+            }
+        }
 
-        scored.sort_by(|a, b| {
-            b.tier
-                .cmp(&a.tier)
-                .then_with(|| b.score.cmp(&a.score))
-                .then_with(|| a.item.title.cmp(&b.item.title))
-                .then_with(|| a.item.id.cmp(&b.item.id))
+        hits.sort_by(|a, b| {
+            b.1.cmp(&a.1)
+                .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| {
+                    self.entries[a.0]
+                        .item
+                        .title
+                        .cmp(&self.entries[b.0].item.title)
+                })
+                .then_with(|| self.entries[a.0].item.id.cmp(&self.entries[b.0].item.id))
         });
 
-        scored.truncate(limit);
-        scored
+        hits.truncate(limit);
+        hits.into_iter()
+            .map(|(idx, tier, score)| ScoredItem {
+                item: self.entries[idx].item.clone(),
+                tier,
+                score,
+            })
+            .collect()
     }
 }
