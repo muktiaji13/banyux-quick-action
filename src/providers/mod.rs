@@ -2,3 +2,5 @@
 // Copyright (C) 2026 Mukutist
 
 pub mod applications;
+pub mod quick_settings;
+pub mod system_actions;

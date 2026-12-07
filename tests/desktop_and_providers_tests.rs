@@ -133,3 +133,111 @@ fn xdg_application_discovery_enforces_shadowing_hidden_showin_and_tryexec() {
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn system_actions_and_quick_settings_distinguish_direct_apply_vs_settings_page_vs_unavailable() {
+    use banyux_quick_action::execution::Dispatcher;
+    use banyux_quick_action::integration::desktop_env::probe_session_tools;
+    use banyux_quick_action::model::{DirectOutcomeKind, ExecutionOutcome};
+    use banyux_quick_action::providers::quick_settings::build_quick_settings_actions;
+    use banyux_quick_action::providers::system_actions::build_system_actions;
+    use std::collections::BTreeMap;
+
+    let tmp = std::env::temp_dir().join(format!("banyux_qa_sys_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let bin1 = tmp.join("bin_no_ppd");
+    write_exec_stub(&bin1, "loginctl");
+    write_exec_stub(&bin1, "systemctl");
+    write_exec_stub(&bin1, "banyux-control-center");
+
+    let mut env_map = BTreeMap::new();
+    env_map.insert("XDG_CURRENT_DESKTOP".to_string(), "GNOME".to_string());
+    env_map.insert("XDG_SESSION_TYPE".to_string(), "wayland".to_string());
+
+    let probe1 = probe_session_tools(Some(bin1.as_os_str()), &env_map);
+    let sys_items = build_system_actions(&probe1);
+    assert!(sys_items
+        .iter()
+        .any(|i| i.id == "sys.lock-screen" && i.availability.is_available()));
+    assert!(sys_items
+        .iter()
+        .any(|i| i.id == "sys.banyux-control-center" && i.availability.is_available()));
+
+    let reboot = sys_items
+        .iter()
+        .find(|i| i.id == "sys.reboot")
+        .expect("sys.reboot registered");
+    // Unconfirmed disruptive action MUST fail closed!
+    assert!(matches!(
+        Dispatcher::execute_item(reboot, false, true),
+        Err(QaError::ConfirmationRequired(_))
+    ));
+    // Confirmed dry-run succeeds cleanly
+    assert!(matches!(
+        Dispatcher::execute_item(reboot, true, true).unwrap(),
+        ExecutionOutcome::AppliedDirectly { .. }
+    ));
+
+    // Without powerprofilesctl, power actions must NOT pretend AppliedDirectly;
+    // since banyux-control-center IS present, they open System Tuner page honestly (OpenedSettingsPage),
+    // while bluetooth (no gnome-control-center) is Unavailable!
+    let qs1 = build_quick_settings_actions(&probe1);
+    let pwr1 = qs1
+        .iter()
+        .find(|i| i.id == "set.power-balanced")
+        .expect("set.power-balanced");
+    assert!(matches!(
+        &pwr1.payload,
+        ActionPayload::DirectCommand {
+            outcome_kind: DirectOutcomeKind::OpenedSettingsPage,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Dispatcher::execute_item(pwr1, false, true).unwrap(),
+        ExecutionOutcome::OpenedSettingsPage { .. }
+    ));
+
+    let bt1 = qs1
+        .iter()
+        .find(|i| i.id == "set.bluetooth")
+        .expect("set.bluetooth");
+    assert!(!bt1.availability.is_available());
+    assert!(matches!(
+        Dispatcher::execute_item(bt1, false, true),
+        Err(QaError::Unsupported(_))
+    ));
+
+    // Now add powerprofilesctl and gnome-control-center -> power applies directly, bluetooth opens settings page!
+    let bin2 = tmp.join("bin_with_ppd");
+    write_exec_stub(&bin2, "powerprofilesctl");
+    write_exec_stub(&bin2, "gnome-control-center");
+    let probe2 = probe_session_tools(Some(bin2.as_os_str()), &env_map);
+    let qs2 = build_quick_settings_actions(&probe2);
+    let pwr2 = qs2
+        .iter()
+        .find(|i| i.id == "set.power-balanced")
+        .expect("set.power-balanced");
+    assert!(matches!(
+        &pwr2.payload,
+        ActionPayload::DirectCommand {
+            outcome_kind: DirectOutcomeKind::AppliedDirectly,
+            ..
+        }
+    ));
+    assert!(matches!(
+        Dispatcher::execute_item(pwr2, false, true).unwrap(),
+        ExecutionOutcome::AppliedDirectly { .. }
+    ));
+    let bt2 = qs2
+        .iter()
+        .find(|i| i.id == "set.bluetooth")
+        .expect("set.bluetooth");
+    assert!(bt2.availability.is_available());
+    assert!(matches!(
+        Dispatcher::execute_item(bt2, false, true).unwrap(),
+        ExecutionOutcome::OpenedSettingsPage { .. }
+    ));
+
+    let _ = fs::remove_dir_all(&tmp);
+}

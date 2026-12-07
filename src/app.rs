@@ -2,7 +2,12 @@
 // Copyright (C) 2026 Mukutist
 
 use crate::error::QaError;
+use crate::execution::Dispatcher;
+use crate::integration::desktop_env::probe_live_session;
+use crate::model::ExecutionOutcome;
 use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
+use crate::providers::quick_settings::build_quick_settings_actions;
+use crate::providers::system_actions::build_system_actions;
 use crate::search::engine::SearchEngine;
 use crate::ui::launcher::LauncherWindow;
 use crate::ui::load_css_provider;
@@ -280,6 +285,29 @@ fn run_gtk_application() -> i32 {
         }
 
         let launcher = LauncherWindow::new_for_app(app, Vec::new());
+        launcher.set_activate_handler(Rc::new(
+            |item, confirmed, win| match Dispatcher::execute_item(item, confirmed, false) {
+                Ok(ExecutionOutcome::Launched { .. }) => {
+                    win.window().close();
+                }
+                Ok(ExecutionOutcome::OpenedSettingsPage { summary }) => {
+                    win.show_feedback("Opened Settings Page", &summary, false);
+                    win.window().close();
+                }
+                Ok(ExecutionOutcome::AppliedDirectly { summary }) => {
+                    win.show_feedback("Setting Applied", &summary, false);
+                }
+                Ok(ExecutionOutcome::CompletedWithOutput { summary, output }) => {
+                    win.show_feedback(&summary, &output, false);
+                }
+                Ok(ExecutionOutcome::Cancelled { summary }) => {
+                    win.show_feedback("Cancelled", &summary, false);
+                }
+                Err(err) => {
+                    win.show_feedback("Action Failed", &err.to_string(), false);
+                }
+            },
+        ));
         if let Some(q) = init_q {
             launcher.set_query(&q);
         }
@@ -307,9 +335,13 @@ fn run_gtk_application() -> i32 {
 }
 
 pub fn collect_base_items() -> Vec<crate::model::ActionItem> {
+    let probe = probe_live_session();
+    let mut all = build_system_actions(&probe);
+    all.extend(build_quick_settings_actions(&probe));
     let dirs = default_xdg_application_dirs();
     let cur_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-    discover_applications(&dirs, cur_desktop.as_deref(), None)
+    all.extend(discover_applications(&dirs, cur_desktop.as_deref(), None));
+    all
 }
 
 fn run_headless_search(query: &str, json: bool) -> i32 {

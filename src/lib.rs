@@ -5,6 +5,7 @@ pub mod app;
 pub mod error;
 pub mod execution;
 pub mod fs_safe;
+pub mod integration;
 pub mod model;
 pub mod providers;
 pub mod search;
