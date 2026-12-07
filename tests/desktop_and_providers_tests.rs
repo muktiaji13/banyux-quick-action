@@ -241,3 +241,127 @@ fn system_actions_and_quick_settings_distinguish_direct_apply_vs_settings_page_v
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn shortcut_integration_detects_gnome_alt_space_conflict_and_renders_honest_manual_fallbacks() {
+    use banyux_quick_action::integration::desktop_env::{probe_session_tools, DesktopEnvironment};
+    use banyux_quick_action::integration::shortcuts::{
+        evaluate_shortcut_registration, render_manual_shortcut_guide, ShortcutStatus,
+    };
+    use std::collections::BTreeMap;
+
+    let tmp = std::env::temp_dir().join(format!("banyux_qa_sc_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let bin = tmp.join("bin");
+    write_exec_stub(&bin, "gsettings");
+
+    let mut gnome_env = BTreeMap::new();
+    gnome_env.insert("XDG_CURRENT_DESKTOP".to_string(), "GNOME".to_string());
+    let gnome_probe = probe_session_tools(Some(bin.as_os_str()), &gnome_env);
+
+    // Default GNOME activate-window-menu owns <Alt>space -> ConflictDetected when !force
+    let st_conflict =
+        evaluate_shortcut_registration("<Alt>space", &gnome_probe, Some("['<Alt>space']"), false);
+    assert!(
+        matches!(st_conflict, ShortcutStatus::ConflictDetected { .. }),
+        "Must detect GNOME window-menu conflict on <Alt>space, got {st_conflict:?}"
+    );
+
+    // Non-conflicting accelerator or --force -> SupportedViaGSettings
+    let st_ok = evaluate_shortcut_registration(
+        "<Ctrl><Alt>space",
+        &gnome_probe,
+        Some("['<Alt>space']"),
+        false,
+    );
+    assert!(matches!(
+        st_ok,
+        ShortcutStatus::SupportedViaGSettings { .. }
+    ));
+
+    // Hyprland / Sway / KDE must NEVER pretend gsettings auto-registration works!
+    for (desk_str, expected_de) in [
+        ("Hyprland", DesktopEnvironment::Hyprland),
+        ("sway", DesktopEnvironment::Sway),
+        ("KDE", DesktopEnvironment::Kde),
+    ] {
+        let mut de_env = BTreeMap::new();
+        de_env.insert("XDG_CURRENT_DESKTOP".to_string(), desk_str.to_string());
+        let p = probe_session_tools(Some(bin.as_os_str()), &de_env);
+        let st = evaluate_shortcut_registration("<Alt>space", &p, None, false);
+        match st {
+            ShortcutStatus::ManualSetupRequired {
+                desktop,
+                instructions,
+            } => {
+                assert_eq!(desktop, expected_de);
+                assert!(instructions.contains("banyux-quick-action --toggle"));
+            }
+            other => panic!("Expected ManualSetupRequired for {desk_str}, got {other:?}"),
+        }
+    }
+
+    let guide = render_manual_shortcut_guide("<Alt>space", DesktopEnvironment::Xfce);
+    assert!(guide.contains("banyux-quick-action --toggle"));
+
+    let _ = fs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn installer_and_uninstaller_stage_binary_desktop_and_all_hicolor_icons_cleanly() {
+    use std::process::Command;
+
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let install_sh = root.join("scripts/install.sh");
+    let uninstall_sh = root.join("scripts/uninstall.sh");
+    assert!(install_sh.is_file(), "scripts/install.sh must exist");
+    assert!(uninstall_sh.is_file(), "scripts/uninstall.sh must exist");
+
+    let tmp = std::env::temp_dir().join(format!("banyux_qa_inst_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&tmp);
+    let prefix = tmp.join("usr");
+    let fake_bin = write_exec_stub(&tmp.join("stage"), "banyux-quick-action");
+
+    let out = Command::new("bash")
+        .arg(&install_sh)
+        .arg("--prefix")
+        .arg(&prefix)
+        .arg("--binary")
+        .arg(&fake_bin)
+        .arg("--skip-dep-check")
+        .arg("--no-cache-update")
+        .output()
+        .expect("run scripts/install.sh");
+    assert!(
+        out.status.success(),
+        "install.sh failed:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert!(prefix.join("bin/banyux-quick-action").is_file());
+    let desktop_file = prefix.join("share/applications/org.banyux.QuickAction.desktop");
+    assert!(desktop_file.is_file());
+    for sz in [16u32, 24, 32, 48, 64, 128, 256, 512] {
+        let icon_p = prefix.join(format!(
+            "share/icons/hicolor/{sz}x{sz}/apps/org.banyux.QuickAction.png"
+        ));
+        assert!(icon_p.is_file(), "missing {sz}x{sz} icon");
+        let bytes = fs::read(&icon_p).unwrap();
+        assert_eq!(&bytes[0..8], b"\x89PNG\r\n\x1a\n");
+    }
+    assert!(prefix
+        .join("share/icons/hicolor/scalable/apps/org.banyux.QuickAction.svg")
+        .is_file());
+
+    let un_out = Command::new("bash")
+        .arg(&uninstall_sh)
+        .arg("--prefix")
+        .arg(&prefix)
+        .output()
+        .expect("run scripts/uninstall.sh");
+    assert!(un_out.status.success());
+    assert!(!prefix.join("bin/banyux-quick-action").exists());
+    assert!(!desktop_file.exists());
+
+    let _ = fs::remove_dir_all(&tmp);
+}

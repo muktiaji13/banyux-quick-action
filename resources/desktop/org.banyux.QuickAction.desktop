@@ -1,0 +1,15 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=BANYUX Quick Action
+GenericName=Desktop Action Launcher
+Comment=Search applications, files, folders, system actions, and MukutistSh workflows
+Exec=banyux-quick-action --toggle
+TryExec=banyux-quick-action
+Icon=org.banyux.QuickAction
+Terminal=false
+Categories=Utility;System;
+Keywords=launcher;search;command;palette;quick;action;workflow;banyux;
+StartupNotify=false
+StartupWMClass=org.banyux.QuickAction
+X-Banyux-AppId=org.banyux.QuickAction

@@ -6,6 +6,9 @@ use crate::error::QaError;
 use crate::execution::Dispatcher;
 use crate::history::{load_history, record_execution};
 use crate::integration::desktop_env::probe_live_session;
+use crate::integration::shortcuts::{
+    register_gnome_shortcut, render_manual_shortcut_guide, ShortcutStatus,
+};
 use crate::model::ExecutionOutcome;
 use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
 use crate::providers::custom_actions::build_custom_actions;
@@ -230,13 +233,80 @@ pub fn run() -> i32 {
             0
         }
         CliCommand::SearchCli { query, json } => run_headless_search(&query, json),
-        CliCommand::RegisterShortcut { .. } | CliCommand::Doctor => {
-            println!("{APP_NAME} diagnostic check ready.");
-            0
+        CliCommand::RegisterShortcut { accelerator, force } => {
+            let paths = QaPaths::live_default();
+            let mut cfg = load_config(&paths).unwrap_or_default();
+            let accel = accelerator.unwrap_or_else(|| cfg.shortcut_accelerator.clone());
+            match register_gnome_shortcut(&accel, "banyux-quick-action --toggle", force) {
+                Ok(ShortcutStatus::Registered {
+                    accelerator: reg_accel,
+                    slot_path,
+                }) => {
+                    cfg.shortcut_accelerator = reg_accel.clone();
+                    let _ = save_config(&paths, &cfg);
+                    println!(
+                        "Registered shortcut '{reg_accel}' at {slot_path} -> 'banyux-quick-action --toggle'"
+                    );
+                    0
+                }
+                Ok(ShortcutStatus::ConflictDetected { remediation, .. }) => {
+                    eprintln!("Shortcut conflict detected:\n  {remediation}");
+                    1
+                }
+                Ok(ShortcutStatus::ManualSetupRequired { instructions, .. }) => {
+                    println!("Automatic shortcut registration is not supported in this desktop environment.\n\n{instructions}");
+                    0
+                }
+                Ok(ShortcutStatus::SupportedViaGSettings { accelerator: a }) => {
+                    println!("Shortcut '{a}' is supported via gsettings.");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("Error registering shortcut: {err}");
+                    1
+                }
+            }
         }
+        CliCommand::Doctor => run_doctor(),
         CliCommand::RunWorkflowInternal { .. } => 1,
         CliCommand::LaunchGui { .. } => run_gtk_application(),
     }
+}
+
+fn run_doctor() -> i32 {
+    let probe = probe_live_session();
+    let paths = QaPaths::live_default();
+    let cfg = load_config(&paths).unwrap_or_default();
+    println!("{APP_NAME} — Environment & Integration Doctor");
+    println!("  Desktop Environment : {}", probe.desktop.label());
+    println!("  Session Protocol    : {}", probe.protocol.label());
+    println!("  Config Directory    : {}", paths.config_dir.display());
+    println!(
+        "  Workflows Directory : {}",
+        paths.builtin_workflows_dir.display()
+    );
+    println!(
+        "  Control Center      : {}",
+        probe
+            .banyux_control_center
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "not installed".to_string())
+    );
+    println!(
+        "  System Tuner CLI    : {}",
+        probe
+            .banyux_tuner
+            .as_ref()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| "not installed".to_string())
+    );
+    println!("\nShortcut Guide ({}):", cfg.shortcut_accelerator);
+    println!(
+        "  {}",
+        render_manual_shortcut_guide(&cfg.shortcut_accelerator, probe.desktop)
+    );
+    0
 }
 
 fn run_gtk_application() -> i32 {

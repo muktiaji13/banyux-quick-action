@@ -2,3 +2,4 @@
 // Copyright (C) 2026 Mukutist
 
 pub mod desktop_env;
+pub mod shortcuts;
