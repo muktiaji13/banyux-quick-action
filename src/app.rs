@@ -6,6 +6,7 @@ use crate::execution::Dispatcher;
 use crate::integration::desktop_env::probe_live_session;
 use crate::model::ExecutionOutcome;
 use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
+use crate::providers::files::{scan_user_files_and_folders, FileSearchConfig};
 use crate::providers::quick_settings::build_quick_settings_actions;
 use crate::providers::system_actions::build_system_actions;
 use crate::search::engine::SearchEngine;
@@ -345,7 +346,11 @@ pub fn collect_base_items() -> Vec<crate::model::ActionItem> {
 }
 
 fn run_headless_search(query: &str, json: bool) -> i32 {
-    let items = collect_base_items();
+    let mut items = collect_base_items();
+    items.extend(scan_user_files_and_folders(
+        &FileSearchConfig::default(),
+        None,
+    ));
     let mut engine = SearchEngine::new();
     engine.set_items(items);
     let results = engine.search(query, None, 25);
@@ -388,13 +393,26 @@ fn spawn_background_provider_load(launcher: &LauncherWindow) {
     });
 
     std::thread::spawn(move || {
-        let items = collect_base_items();
+        // Wave 1: instant system, quick-settings, and desktop applications
+        let base_items = collect_base_items();
         gtk4::glib::MainContext::default().invoke(move || {
             MAIN_LAUNCHER_SLOT.with(|slot| {
                 if let Some(ui) = slot.borrow().as_ref() {
-                    ui.append_items_dedup(items);
+                    ui.append_items_dedup(base_items);
                 }
             });
         });
+
+        // Wave 2: bounded user file & folder scan off-thread
+        let file_items = scan_user_files_and_folders(&FileSearchConfig::default(), None);
+        if !file_items.is_empty() {
+            gtk4::glib::MainContext::default().invoke(move || {
+                MAIN_LAUNCHER_SLOT.with(|slot| {
+                    if let Some(ui) = slot.borrow().as_ref() {
+                        ui.append_items_dedup(file_items);
+                    }
+                });
+            });
+        }
     });
 }
