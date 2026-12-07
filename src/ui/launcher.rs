@@ -324,6 +324,10 @@ impl LauncherWindow {
         &self.window
     }
 
+    pub fn list_box(&self) -> &gtk4::ListBox {
+        &self.list_box
+    }
+
     pub fn focus_search(&self) {
         let _ = self.search_entry.grab_focus();
     }
@@ -450,6 +454,7 @@ impl LauncherWindow {
             if let Some(first_row) = self.list_box.row_at_index(0) {
                 self.list_box.select_row(Some(&first_row));
             }
+            self.results_scroll.vadjustment().set_value(0.0);
             self.stat_label
                 .set_text(&format!("Showing {count} of {total_count} indexed actions"));
         }

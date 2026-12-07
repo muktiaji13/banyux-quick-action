@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
-use crate::model::ActionItem;
+use crate::model::{ActionCategory, ActionItem};
 use crate::search::query::ParsedQuery;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,10 +67,16 @@ pub fn score_precomputed(
     };
 
     if query.tokens.is_empty() {
+        let cat_browse_bonus: u32 = match item.category {
+            ActionCategory::Application | ActionCategory::Workflow | ActionCategory::Custom => 15,
+            ActionCategory::System | ActionCategory::Settings => 10,
+            ActionCategory::File | ActionCategory::Folder => 0,
+        };
         let base = 100u32
             .saturating_add(fav_bonus)
             .saturating_add(recent_bonus)
-            .saturating_add(avail_bonus);
+            .saturating_add(avail_bonus)
+            .saturating_add(cat_browse_bonus);
         return Some((MatchTier::EmptyBrowse, base));
     }
 

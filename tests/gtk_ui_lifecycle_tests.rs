@@ -123,9 +123,9 @@ fn verify_fs_safe_primitives() {
 
 fn pump_glib_events() {
     let ctx = gtk4::glib::MainContext::default();
-    for _ in 0..10 {
+    for _ in 0..40 {
         if !ctx.iteration(false) {
-            break;
+            std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
 }
@@ -159,6 +159,59 @@ fn verify_gtk4_floating_launcher_ui() {
     assert!(launcher.visible_result_count() >= 5);
     assert_eq!(launcher.selected_index(), Some(0));
     assert_eq!(active_idle_timer_count(), 0, "zero idle recurring timers");
+
+    // Strict horizontal column alignment check across all result rows (no zig-zag icons, titles, or badges!)
+    let mut icon_xs: Vec<f32> = Vec::new();
+    let mut text_xs: Vec<f32> = Vec::new();
+    let mut meta_rights: Vec<f32> = Vec::new();
+    let lb = launcher.list_box();
+    let mut r_idx = 0;
+    while let Some(row) = lb.row_at_index(r_idx) {
+        if let Some(hbox) = row.child() {
+            if let Some(icon_w) = hbox.first_child() {
+                assert!(
+                    !icon_w.compute_expand(gtk4::Orientation::Horizontal),
+                    "Row {r_idx} icon badge must NOT expand horizontally (causes zig-zag indentation!)"
+                );
+                if let Some(ib) = icon_w.compute_bounds(lb) {
+                    icon_xs.push(ib.x());
+                }
+                if let Some(text_col) = icon_w.next_sibling() {
+                    if let Some(tb) = text_col.compute_bounds(lb) {
+                        text_xs.push(tb.x());
+                    }
+                    if let Some(meta_box) = text_col.next_sibling() {
+                        if let Some(mb) = meta_box.compute_bounds(lb) {
+                            meta_rights.push(mb.x() + mb.width());
+                        }
+                    }
+                }
+            }
+        }
+        r_idx += 1;
+    }
+    assert!(icon_xs.len() >= 5, "must measure >= 5 rows");
+    for (idx, &ix) in icon_xs.iter().enumerate() {
+        assert!(
+            (ix - icon_xs[0]).abs() < 0.5,
+            "Row {idx} icon X={ix} drifted from Row 0 icon X={}",
+            icon_xs[0]
+        );
+    }
+    for (idx, &tx) in text_xs.iter().enumerate() {
+        assert!(
+            (tx - text_xs[0]).abs() < 0.5,
+            "Row {idx} title column X={tx} drifted from Row 0 title column X={}",
+            text_xs[0]
+        );
+    }
+    for (idx, &mr) in meta_rights.iter().enumerate() {
+        assert!(
+            (mr - meta_rights[0]).abs() < 0.5,
+            "Row {idx} right badge edge X={mr} drifted from Row 0 right badge edge X={}",
+            meta_rights[0]
+        );
+    }
 
     // Keyboard Down / Up navigation
     let first_id = launcher.selected_action_id().expect("initial selection");

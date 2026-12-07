@@ -23,6 +23,7 @@ impl FeedbackDrawer {
         let top_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);
         let status_lbl = gtk4::Label::new(None);
         status_lbl.add_css_class("qa-feedback-status");
+        status_lbl.set_xalign(0.0);
         status_lbl.set_halign(gtk4::Align::Start);
         status_lbl.set_hexpand(true);
         top_row.append(&status_lbl);
@@ -44,7 +45,9 @@ impl FeedbackDrawer {
 
         let output_lbl = gtk4::Label::new(None);
         output_lbl.add_css_class("qa-feedback-output");
-        output_lbl.set_halign(gtk4::Align::Start);
+        output_lbl.set_xalign(0.0);
+        output_lbl.set_halign(gtk4::Align::Fill);
+        output_lbl.set_hexpand(true);
         output_lbl.set_valign(gtk4::Align::Start);
         output_lbl.set_selectable(true);
         output_lbl.set_wrap(true);

@@ -23,11 +23,13 @@ impl ConfirmBanner {
 
         let title_lbl = gtk4::Label::new(Some("Confirm Action"));
         title_lbl.add_css_class("qa-confirm-title");
+        title_lbl.set_xalign(0.0);
         title_lbl.set_halign(gtk4::Align::Start);
         root.append(&title_lbl);
 
         let warning_lbl = gtk4::Label::new(None);
         warning_lbl.add_css_class("qa-confirm-desc");
+        warning_lbl.set_xalign(0.0);
         warning_lbl.set_halign(gtk4::Align::Start);
         warning_lbl.set_wrap(true);
         root.append(&warning_lbl);
