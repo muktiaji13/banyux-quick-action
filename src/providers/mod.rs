@@ -6,3 +6,4 @@ pub mod custom_actions;
 pub mod files;
 pub mod quick_settings;
 pub mod system_actions;
+pub mod workflows;

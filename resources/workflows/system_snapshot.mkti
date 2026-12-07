@@ -1,0 +1,66 @@
+# BANYUX Quick Action — Built-in Workflow 1: OS Health & Disk Snapshot (@c + @python)
+
+@c
+#include <stdio.h>
+#include <sys/sysinfo.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+#include "mukti.h"
+
+int main(void) {
+    struct sysinfo si;
+    struct statvfs vfs;
+    struct utsname uts;
+
+    if (sysinfo(&si) != 0) {
+        mukti_emit_raw("{\"error\":\"sysinfo failed\"}");
+        return 1;
+    }
+    double unit = (double)si.mem_unit;
+    double total_ram_mib = ((double)si.totalram * unit) / (1024.0 * 1024.0);
+    double free_ram_mib = (((double)si.freeram + (double)si.bufferram) * unit) / (1024.0 * 1024.0);
+    double load_1m = (double)si.loads[0] / 65536.0;
+
+    double root_total_gib = 0.0;
+    double root_avail_gib = 0.0;
+    if (statvfs("/", &vfs) == 0) {
+        root_total_gib = ((double)vfs.f_blocks * (double)vfs.f_frsize) / (1024.0 * 1024.0 * 1024.0);
+        root_avail_gib = ((double)vfs.f_bavail * (double)vfs.f_frsize) / (1024.0 * 1024.0 * 1024.0);
+    }
+
+    const char *kernel = "Linux";
+    if (uname(&uts) == 0) {
+        kernel = uts.release;
+    }
+
+    char json[512];
+    snprintf(
+        json,
+        sizeof(json),
+        "{\"kernel\":\"%s\",\"uptime_secs\":%ld,\"load_1m\":%.2f,\"total_ram_mib\":%.0f,\"free_ram_mib\":%.0f,\"root_total_gib\":%.1f,\"root_avail_gib\":%.1f}",
+        kernel,
+        (long)si.uptime,
+        load_1m,
+        total_ram_mib,
+        free_ram_mib,
+        root_total_gib,
+        root_avail_gib
+    );
+    mukti_emit_raw(json);
+    return 0;
+}
+@end
+
+@python
+data = mukti.input()
+hrs = int(data["uptime_secs"]) // 3600
+mins = (int(data["uptime_secs"]) % 3600) // 60
+summary = (
+    f"Kernel      : {data['kernel']}\n"
+    f"Uptime      : {hrs}h {mins}m  |  Load (1m): {data['load_1m']:.2f}\n"
+    f"RAM         : {data['free_ram_mib']:.0f} MiB free+buffers / {data['total_ram_mib']:.0f} MiB total\n"
+    f"Root (/)    : {data['root_avail_gib']:.1f} GiB available / {data['root_total_gib']:.1f} GiB total"
+)
+print(summary)
+mukti.emit({"summary": summary, "metrics": data})
+@end

@@ -1,0 +1,101 @@
+# BANYUX Quick Action — Built-in Workflow 2: Local Listening TCP Ports (@go + @sh)
+
+@go
+package main
+
+import (
+	"fmt"
+	"mukti_block/mukti"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+type PortInfo struct {
+	Port  int    `json:"port"`
+	Proto string `json:"proto"`
+	Scope string `json:"scope"`
+}
+
+func parseProcTcp(path, proto string, seen map[string]PortInfo) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	lines := strings.Split(string(b), "\n")
+	for i, line := range lines {
+		if i == 0 {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		// 0A == TCP_LISTEN
+		if fields[3] != "0A" {
+			continue
+		}
+		localParts := strings.Split(fields[1], ":")
+		if len(localParts) != 2 {
+			continue
+		}
+		p64, err := strconv.ParseInt(localParts[1], 16, 32)
+		if err != nil {
+			continue
+		}
+		port := int(p64)
+		addrHex := localParts[0]
+		scope := "all-interfaces"
+		if addrHex == "0100007F" || addrHex == "00000000000000000000000001000000" {
+			scope = "loopback"
+		}
+		key := fmt.Sprintf("%s:%d", proto, port)
+		seen[key] = PortInfo{Port: port, Proto: proto, Scope: scope}
+	}
+}
+
+func main() {
+	seen := make(map[string]PortInfo)
+	parseProcTcp("/proc/net/tcp", "tcp4", seen)
+	parseProcTcp("/proc/net/tcp6", "tcp6", seen)
+
+	list := make([]PortInfo, 0, len(seen))
+	for _, v := range seen {
+		list = append(list, v)
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if list[i].Port != list[j].Port {
+			return list[i].Port < list[j].Port
+		}
+		return list[i].Proto < list[j].Proto
+	})
+
+	var sb strings.Builder
+	if len(list) == 0 {
+		sb.WriteString("Listening TCP Ports: none active")
+	} else {
+		sb.WriteString(fmt.Sprintf("Listening TCP Ports (%d endpoints):\n", len(list)))
+		for idx, p := range list {
+			if idx >= 15 {
+				sb.WriteString(fmt.Sprintf("  ... and %d more\n", len(list)-15))
+				break
+			}
+			sb.WriteString(fmt.Sprintf("  - %s port %-5d (%s)\n", p.Proto, p.Port, p.Scope))
+		}
+	}
+
+	_ = mukti.Emit(map[string]any{
+		"count":  len(list),
+		"report": strings.TrimRight(sb.String(), "\n"),
+	})
+}
+@end
+
+@sh
+raw="$(mukti_input)"
+host_lbl="$(uname -n 2>/dev/null || echo linux-host)"
+echo "Host: ${host_lbl}"
+echo "${raw}"
+mukti_emit "${raw}"
+@end

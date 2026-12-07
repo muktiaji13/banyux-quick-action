@@ -1,0 +1,38 @@
+# BANYUX Quick Action — Built-in Workflow 4: BANYUX Ecosystem & Kernel Policy Status (@sh + @rust)
+
+@sh
+cc_bin="$(command -v banyux-control-center 2>/dev/null || echo not-installed)"
+tuner_bin="$(command -v banyux-tuner 2>/dev/null || echo not-installed)"
+gov="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo unavailable)"
+drv="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_driver 2>/dev/null || echo unavailable)"
+swap_val="$(cat /proc/sys/vm/swappiness 2>/dev/null || echo unavailable)"
+mukti_emit "{\"control_center\":\"${cc_bin}\",\"tuner\":\"${tuner_bin}\",\"driver\":\"${drv}\",\"governor\":\"${gov}\",\"swappiness\":\"${swap_val}\"}"
+@end
+
+@rust
+fn extract_field<'a>(raw: &'a str, key: &str) -> &'a str {
+    let needle = format!("\"{key}\":\"");
+    let Some(start) = raw.find(&needle) else {
+        return "unknown";
+    };
+    let rest = &raw[start + needle.len()..];
+    let end = rest.find('"').unwrap_or(rest.len());
+    &rest[..end]
+}
+
+fn main() {
+    let raw = mukti::input_raw();
+    let cc = extract_field(&raw, "control_center");
+    let tuner = extract_field(&raw, "tuner");
+    let drv = extract_field(&raw, "driver");
+    let gov = extract_field(&raw, "governor");
+    let swp = extract_field(&raw, "swappiness");
+
+    println!("BANYUX Ecosystem & Kernel Policy");
+    println!("  Control Center : {cc}");
+    println!("  System Tuner   : {tuner}");
+    println!("  CPU Driver/Gov : {drv} / {gov}");
+    println!("  vm.swappiness  : {swp}");
+    mukti::emit_raw(&raw);
+}
+@end

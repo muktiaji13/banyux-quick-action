@@ -1,0 +1,82 @@
+# BANYUX Quick Action — Built-in Workflow 3: Home Storage Brief (@cpp + @sql)
+
+@cpp
+#include <dirent.h>
+#include <sys/stat.h>
+#include <cstdlib>
+#include <sstream>
+#include <string>
+#include <vector>
+#include "mukti.hpp"
+
+struct FolderStat {
+    std::string label;
+    unsigned long long files;
+    unsigned long long bytes;
+};
+
+static void scan_bounded(const std::string &path, int depth, unsigned long long &files, unsigned long long &bytes) {
+    if (depth > 2 || files >= 3000) return;
+    DIR *dp = opendir(path.c_str());
+    if (!dp) return;
+    struct dirent *de;
+    while ((de = readdir(dp)) != nullptr) {
+        std::string name(de->d_name);
+        if (name == "." || name == "..") continue;
+        std::string child = path + "/" + name;
+        struct stat st;
+        if (lstat(child.c_str(), &st) != 0) continue;
+        if (S_ISLNK(st.st_mode)) continue;
+        if (S_ISREG(st.st_mode)) {
+            files += 1;
+            bytes += static_cast<unsigned long long>(st.st_size);
+        } else if (S_ISDIR(st.st_mode) && depth < 2) {
+            scan_bounded(child, depth + 1, files, bytes);
+        }
+    }
+    closedir(dp);
+}
+
+int main() {
+    std::string home = mukti::env("HOME", "/tmp");
+    std::vector<std::pair<std::string, std::string>> targets = {
+        {"Downloads", home + "/Downloads"},
+        {"Cache (.cache)", home + "/.cache"},
+        {"Trash", home + "/.local/share/Trash/files"}
+    };
+
+    std::ostringstream json;
+    json << "[";
+    for (size_t i = 0; i < targets.size(); ++i) {
+        unsigned long long f = 0, b = 0;
+        scan_bounded(targets[i].second, 0, f, b);
+        if (i > 0) json << ",";
+        json << "{\"folder\":\"" << targets[i].first << "\",\"files\":" << f << ",\"bytes\":" << b << "}";
+    }
+    json << "]";
+    mukti::emit_raw(json.str());
+    return 0;
+}
+@end
+
+@sql
+CREATE TABLE IF NOT EXISTS storage_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    folder TEXT,
+    files INTEGER,
+    bytes INTEGER
+);
+INSERT INTO storage_audit_log (folder, files, bytes)
+SELECT
+    json_extract(j.value, '$.folder'),
+    json_extract(j.value, '$.files'),
+    json_extract(j.value, '$.bytes')
+FROM _mukti_input, json_each(_mukti_input.raw) AS j;
+SELECT
+    json_extract(j.value, '$.folder') AS directory,
+    json_extract(j.value, '$.files') AS files,
+    ROUND(CAST(json_extract(j.value, '$.bytes') AS REAL) / 1048576.0, 2) AS mib
+FROM _mukti_input, json_each(_mukti_input.raw) AS j
+ORDER BY json_extract(j.value, '$.bytes') DESC;
+@end

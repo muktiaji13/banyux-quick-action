@@ -3,18 +3,21 @@
 
 use crate::config::{load_config, save_config, AppConfig, QaPaths, ThemePreference};
 use crate::error::QaError;
+use crate::execution::mukutistsh_runner::{execute_workflow_direct, precompile_workflows_dir};
+use crate::execution::process_runner::{spawn_cancellable_workflow, WorkflowCancelToken};
 use crate::execution::Dispatcher;
 use crate::history::{load_history, record_execution};
 use crate::integration::desktop_env::probe_live_session;
 use crate::integration::shortcuts::{
     register_gnome_shortcut, render_manual_shortcut_guide, ShortcutStatus,
 };
-use crate::model::ExecutionOutcome;
+use crate::model::{ActionPayload, ExecutionOutcome};
 use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
 use crate::providers::custom_actions::build_custom_actions;
 use crate::providers::files::scan_user_files_and_folders;
 use crate::providers::quick_settings::build_quick_settings_actions;
 use crate::providers::system_actions::build_system_actions;
+use crate::providers::workflows::discover_approved_workflows;
 use crate::search::engine::SearchEngine;
 use crate::ui::launcher::LauncherWindow;
 use crate::ui::load_css_provider;
@@ -47,6 +50,10 @@ pub enum CliCommand {
         precompiled_dir: Option<String>,
         timeout_secs: u64,
         args: Vec<String>,
+    },
+    PrecompileWorkflows {
+        workflows_dir: String,
+        out_dir: String,
     },
     Help,
     Version,
@@ -111,6 +118,22 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliCommand, QaError> {
                     }
                 }
                 idx += 1;
+            }
+            "--precompile-workflows" => {
+                let Some(wf_dir) = args.get(idx + 1) else {
+                    return Err(QaError::Validation(
+                        "--precompile-workflows requires <WORKFLOWS_DIR> <OUT_DIR>".to_string(),
+                    ));
+                };
+                let Some(out_dir) = args.get(idx + 2) else {
+                    return Err(QaError::Validation(
+                        "--precompile-workflows requires <WORKFLOWS_DIR> <OUT_DIR>".to_string(),
+                    ));
+                };
+                return Ok(CliCommand::PrecompileWorkflows {
+                    workflows_dir: wf_dir.clone(),
+                    out_dir: out_dir.clone(),
+                });
             }
             "--run-workflow-internal" => {
                 let Some(wf_id) = args.get(idx + 1) else {
@@ -268,7 +291,48 @@ pub fn run() -> i32 {
             }
         }
         CliCommand::Doctor => run_doctor(),
-        CliCommand::RunWorkflowInternal { .. } => 1,
+        CliCommand::PrecompileWorkflows {
+            workflows_dir,
+            out_dir,
+        } => match precompile_workflows_dir(
+            std::path::Path::new(&workflows_dir),
+            std::path::Path::new(&out_dir),
+        ) {
+            Ok(n) => {
+                println!("Precompiled {n} native workflow blocks into {out_dir}");
+                0
+            }
+            Err(e) => {
+                eprintln!("Error precompiling workflows: {e}");
+                1
+            }
+        },
+        CliCommand::RunWorkflowInternal {
+            workflow_id,
+            script_path,
+            precompiled_dir,
+            timeout_secs,
+            args,
+        } => {
+            let paths = QaPaths::live_default();
+            match execute_workflow_direct(
+                &workflow_id,
+                std::path::Path::new(&script_path),
+                precompiled_dir.as_deref().map(std::path::Path::new),
+                &paths.data_dir,
+                &args,
+                timeout_secs,
+            ) {
+                Ok(out) => {
+                    println!("{out}");
+                    0
+                }
+                Err(err) => {
+                    eprintln!("{err}");
+                    1
+                }
+            }
+        }
         CliCommand::LaunchGui { .. } => run_gtk_application(),
     }
 }
@@ -386,8 +450,99 @@ fn run_gtk_application() -> i32 {
             }
         }));
 
+        let active_cancel_token: Rc<RefCell<Option<WorkflowCancelToken>>> =
+            Rc::new(RefCell::new(None));
+        let cancel_slot_btn = Rc::clone(&active_cancel_token);
+        launcher.set_cancel_running_handler(Rc::new(move || {
+            if let Some(tok) = cancel_slot_btn.borrow().as_ref() {
+                tok.cancel();
+            }
+        }));
+
         let exec_paths = paths.clone();
+        let cancel_slot_exec = Rc::clone(&active_cancel_token);
         launcher.set_activate_handler(Rc::new(move |item, confirmed, win| {
+            if let ActionPayload::Workflow {
+                workflow_id,
+                script_path,
+                args,
+                timeout_secs,
+                ..
+            } = &item.payload
+            {
+                let Ok(cur_exe) = std::env::current_exe() else {
+                    win.show_feedback(
+                        "Workflow Failed",
+                        "Cannot resolve current executable",
+                        false,
+                    );
+                    return;
+                };
+                match spawn_cancellable_workflow(
+                    &cur_exe,
+                    workflow_id,
+                    script_path,
+                    exec_paths.precompiled_dir.as_deref(),
+                    args,
+                    *timeout_secs,
+                ) {
+                    Ok(handle) => {
+                        *cancel_slot_exec.borrow_mut() = Some(handle.cancel_token());
+                        win.show_feedback(
+                            &format!("Running '{}'…", item.title),
+                            "Executing polyglot MukutistSh blocks in isolated process group…",
+                            true,
+                        );
+                        if let Ok(updated_hist) = record_execution(&exec_paths, &item.id) {
+                            win.set_recents(updated_hist.to_boost_map());
+                        }
+                        let title_owned = item.title.clone();
+                        std::thread::spawn(move || {
+                            let res = handle.wait();
+                            gtk4::glib::MainContext::default().invoke(move || {
+                                MAIN_LAUNCHER_SLOT.with(|slot| {
+                                    if let Some(ui) = slot.borrow().as_ref() {
+                                        match res {
+                                            Ok(ExecutionOutcome::CompletedWithOutput {
+                                                output,
+                                                ..
+                                            }) => {
+                                                ui.show_feedback(
+                                                    &format!("Completed: {title_owned}"),
+                                                    &output,
+                                                    false,
+                                                );
+                                            }
+                                            Ok(ExecutionOutcome::Cancelled { summary }) => {
+                                                ui.show_feedback("Cancelled", &summary, false);
+                                            }
+                                            Ok(_) => {
+                                                ui.show_feedback(
+                                                    &format!("Completed: {title_owned}"),
+                                                    "",
+                                                    false,
+                                                );
+                                            }
+                                            Err(err) => {
+                                                ui.show_feedback(
+                                                    "Workflow Failed",
+                                                    &err.to_string(),
+                                                    false,
+                                                );
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                        });
+                    }
+                    Err(err) => {
+                        win.show_feedback("Workflow Failed", &err.to_string(), false);
+                    }
+                }
+                return;
+            }
+
             match Dispatcher::execute_item(item, confirmed, false) {
                 Ok(outcome) => {
                     if let Ok(updated_hist) = record_execution(&exec_paths, &item.id) {
@@ -420,7 +575,7 @@ fn run_gtk_application() -> i32 {
         if let Some(q) = init_q {
             launcher.set_query(&q);
         }
-        spawn_background_provider_load(&launcher, cfg);
+        spawn_background_provider_load(&launcher, paths, cfg);
         let slot_cleanup = Rc::clone(&launcher_slot);
         launcher.window().connect_close_request(move |_| {
             slot_cleanup.borrow_mut().take();
@@ -443,11 +598,12 @@ fn run_gtk_application() -> i32 {
     }
 }
 
-pub fn collect_base_items(cfg: &AppConfig) -> Vec<crate::model::ActionItem> {
+pub fn collect_base_items(paths: &QaPaths, cfg: &AppConfig) -> Vec<crate::model::ActionItem> {
     let probe = probe_live_session();
     let mut all = build_system_actions(&probe);
     all.extend(build_quick_settings_actions(&probe));
     all.extend(build_custom_actions(&cfg.custom_actions, None));
+    all.extend(discover_approved_workflows(paths, cfg, None));
     let dirs = default_xdg_application_dirs();
     let cur_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
     all.extend(discover_applications(&dirs, cur_desktop.as_deref(), None));
@@ -460,7 +616,7 @@ fn run_headless_search(query: &str, json: bool) -> i32 {
     let cfg = load_config(&paths).unwrap_or_default();
     let hist = load_history(&paths);
 
-    let mut items = collect_base_items(&cfg);
+    let mut items = collect_base_items(&paths, &cfg);
     if cfg.enabled_categories.iter().any(|c| {
         matches!(
             c,
@@ -510,14 +666,14 @@ thread_local! {
     static MAIN_LAUNCHER_SLOT: RefCell<Option<LauncherWindow>> = const { RefCell::new(None) };
 }
 
-fn spawn_background_provider_load(launcher: &LauncherWindow, cfg: AppConfig) {
+fn spawn_background_provider_load(launcher: &LauncherWindow, paths: QaPaths, cfg: AppConfig) {
     MAIN_LAUNCHER_SLOT.with(|slot| {
         *slot.borrow_mut() = Some(launcher.clone());
     });
 
     std::thread::spawn(move || {
-        // Wave 1: instant system, quick-settings, custom actions, and desktop applications
-        let base_items = collect_base_items(&cfg);
+        // Wave 1: instant system, quick-settings, custom actions, workflows, and desktop applications
+        let base_items = collect_base_items(&paths, &cfg);
         gtk4::glib::MainContext::default().invoke(move || {
             MAIN_LAUNCHER_SLOT.with(|slot| {
                 if let Some(ui) = slot.borrow().as_ref() {

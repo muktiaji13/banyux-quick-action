@@ -2,6 +2,8 @@
 // Copyright (C) 2026 Mukutist
 
 pub mod desktop_exec;
+pub mod mukutistsh_runner;
+pub mod process_runner;
 
 use crate::error::QaError;
 use crate::fs_safe::sanitize_text;
@@ -186,6 +188,5 @@ fn open_path_with_default_handler(path: &Path) -> Result<(), QaError> {
     {
         return Ok(());
     }
-    // Fallback to xdg-open argv (never via shell)
     spawn_detached_process("xdg-open", &[path.to_string_lossy().into_owned()], None)
 }
