@@ -3,8 +3,10 @@
 
 use crate::config::{load_config, save_config, AppConfig, QaPaths, ThemePreference};
 use crate::error::QaError;
-use crate::execution::mukutistsh_runner::{execute_workflow_direct, precompile_workflows_dir};
-use crate::execution::process_runner::{spawn_cancellable_workflow, WorkflowCancelToken};
+use crate::execution::mukutistsh_runner::{
+    execute_workflow_direct_verified, precompile_workflows_dir,
+};
+use crate::execution::process_runner::{spawn_cancellable_workflow_verified, WorkflowCancelToken};
 use crate::execution::Dispatcher;
 use crate::history::{load_history, record_execution};
 use crate::integration::desktop_env::probe_live_session;
@@ -25,6 +27,7 @@ use gtk4::gio::ApplicationFlags;
 use gtk4::prelude::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 pub const APP_ID: &str = "org.banyux.QuickAction";
 pub const APP_NAME: &str = "BANYUX Quick Action";
@@ -48,6 +51,7 @@ pub enum CliCommand {
         workflow_id: String,
         script_path: String,
         precompiled_dir: Option<String>,
+        expected_sha256: Option<String>,
         timeout_secs: u64,
         args: Vec<String>,
     },
@@ -147,6 +151,7 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliCommand, QaError> {
                     ));
                 };
                 let mut precompiled_dir: Option<String> = None;
+                let mut expected_sha256: Option<String> = None;
                 let mut timeout_secs: u64 = 30;
                 let mut wf_args: Vec<String> = Vec::new();
                 let mut j = idx + 3;
@@ -159,6 +164,16 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliCommand, QaError> {
                             } else {
                                 return Err(QaError::Validation(
                                     "--precompiled-dir requires a path".to_string(),
+                                ));
+                            }
+                        }
+                        "--expected-sha256" => {
+                            if let Some(sha) = args.get(j + 1) {
+                                expected_sha256 = Some(sha.clone());
+                                j += 2;
+                            } else {
+                                return Err(QaError::Validation(
+                                    "--expected-sha256 requires a hex digest".to_string(),
                                 ));
                             }
                         }
@@ -186,6 +201,7 @@ pub fn parse_cli_args(args: &[String]) -> Result<CliCommand, QaError> {
                     workflow_id: wf_id.clone(),
                     script_path: script_path.clone(),
                     precompiled_dir,
+                    expected_sha256,
                     timeout_secs,
                     args: wf_args,
                 });
@@ -311,14 +327,16 @@ pub fn run() -> i32 {
             workflow_id,
             script_path,
             precompiled_dir,
+            expected_sha256,
             timeout_secs,
             args,
         } => {
             let paths = QaPaths::live_default();
-            match execute_workflow_direct(
+            match execute_workflow_direct_verified(
                 &workflow_id,
                 std::path::Path::new(&script_path),
                 precompiled_dir.as_deref().map(std::path::Path::new),
+                expected_sha256.as_deref(),
                 &paths.data_dir,
                 &args,
                 timeout_secs,
@@ -450,26 +468,34 @@ fn run_gtk_application() -> i32 {
             }
         }));
 
-        let active_cancel_token: Rc<RefCell<Option<WorkflowCancelToken>>> =
-            Rc::new(RefCell::new(None));
-        let cancel_slot_btn = Rc::clone(&active_cancel_token);
+        let active_cancel_token: Arc<Mutex<Option<WorkflowCancelToken>>> =
+            Arc::new(Mutex::new(None));
+        let cancel_slot_btn = Arc::clone(&active_cancel_token);
         launcher.set_cancel_running_handler(Rc::new(move || {
-            if let Some(tok) = cancel_slot_btn.borrow().as_ref() {
-                tok.cancel();
+            if let Ok(guard) = cancel_slot_btn.lock() {
+                if let Some(tok) = guard.as_ref() {
+                    tok.cancel();
+                }
             }
         }));
 
         let exec_paths = paths.clone();
-        let cancel_slot_exec = Rc::clone(&active_cancel_token);
+        let cancel_slot_exec = Arc::clone(&active_cancel_token);
         launcher.set_activate_handler(Rc::new(move |item, confirmed, win| {
             if let ActionPayload::Workflow {
                 workflow_id,
                 script_path,
                 args,
                 timeout_secs,
-                ..
+                builtin,
+                expected_sha256,
             } = &item.payload
             {
+                if let Ok(mut guard) = cancel_slot_exec.lock() {
+                    if let Some(prev) = guard.take() {
+                        prev.cancel();
+                    }
+                }
                 let Ok(cur_exe) = std::env::current_exe() else {
                     win.show_feedback(
                         "Workflow Failed",
@@ -478,16 +504,25 @@ fn run_gtk_application() -> i32 {
                     );
                     return;
                 };
-                match spawn_cancellable_workflow(
+                let precomp_opt = if *builtin {
+                    exec_paths.precompiled_dir.as_deref()
+                } else {
+                    None
+                };
+                match spawn_cancellable_workflow_verified(
                     &cur_exe,
                     workflow_id,
                     script_path,
-                    exec_paths.precompiled_dir.as_deref(),
+                    precomp_opt,
+                    expected_sha256.as_deref(),
                     args,
                     *timeout_secs,
                 ) {
                     Ok(handle) => {
-                        *cancel_slot_exec.borrow_mut() = Some(handle.cancel_token());
+                        let run_pgid = handle.pgid();
+                        if let Ok(mut guard) = cancel_slot_exec.lock() {
+                            *guard = Some(handle.cancel_token());
+                        }
                         win.show_feedback(
                             &format!("Running '{}'…", item.title),
                             "Executing polyglot MukutistSh blocks in isolated process group…",
@@ -497,9 +532,25 @@ fn run_gtk_application() -> i32 {
                             win.set_recents(updated_hist.to_boost_map());
                         }
                         let title_owned = item.title.clone();
+                        let cancel_slot_done = Arc::clone(&cancel_slot_exec);
                         std::thread::spawn(move || {
                             let res = handle.wait();
+                            let replaced_by_newer = if let Ok(mut guard) = cancel_slot_done.lock() {
+                                match guard.as_ref().map(WorkflowCancelToken::pgid) {
+                                    Some(active_pgid) if active_pgid == run_pgid => {
+                                        *guard = None;
+                                        false
+                                    }
+                                    Some(_) => true,
+                                    None => false,
+                                }
+                            } else {
+                                false
+                            };
                             gtk4::glib::MainContext::default().invoke(move || {
+                                if replaced_by_newer {
+                                    return;
+                                }
                                 MAIN_LAUNCHER_SLOT.with(|slot| {
                                     if let Some(ui) = slot.borrow().as_ref() {
                                         match res {
@@ -577,7 +628,13 @@ fn run_gtk_application() -> i32 {
         }
         spawn_background_provider_load(&launcher, paths, cfg);
         let slot_cleanup = Rc::clone(&launcher_slot);
+        let cancel_slot_close = Arc::clone(&active_cancel_token);
         launcher.window().connect_close_request(move |_| {
+            if let Ok(mut guard) = cancel_slot_close.lock() {
+                if let Some(prev) = guard.take() {
+                    prev.cancel();
+                }
+            }
             slot_cleanup.borrow_mut().take();
             MAIN_LAUNCHER_SLOT.with(|s| {
                 s.borrow_mut().take();

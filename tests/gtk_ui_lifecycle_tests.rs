@@ -189,7 +189,10 @@ fn verify_gtk4_floating_launcher_ui() {
     assert_eq!(launcher.visible_result_count(), 0);
     assert!(launcher.is_empty_state_visible());
 
-    // Disruptive action triggers confirmation modal instead of blind execution
+    // Disruptive action triggers confirmation modal instead of blind execution,
+    // AND navigating away (Down/Up/query change) MUST automatically cancel pending confirmation!
+    launcher.set_query("");
+    pump_glib_events();
     launcher.set_query("Reboot System");
     pump_glib_events();
     assert!(launcher.visible_result_count() >= 1);
@@ -200,9 +203,13 @@ fn verify_gtk4_floating_launcher_ui() {
         launcher.is_confirm_dialog_open(),
         "disruptive Reboot action must open confirmation dialog"
     );
-    launcher.cancel_confirm_dialog();
+    // Navigating with Down or changing query must immediately cancel the open confirmation banner!
+    launcher.select_next();
     pump_glib_events();
-    assert!(!launcher.is_confirm_dialog_open());
+    assert!(
+        !launcher.is_confirm_dialog_open(),
+        "Important #4: arrow navigation must cancel pending confirmation so Enter never misfires Reboot"
+    );
 
     // Execution feedback drawer visibility
     launcher.show_feedback("Running workflow…", "system_snapshot.mkti", true);

@@ -1,23 +1,42 @@
 # BANYUX Quick Action — Built-in Workflow 4: BANYUX Ecosystem & Kernel Policy Status (@sh + @rust)
 
 @sh
-cc_bin="$(command -v banyux-control-center 2>/dev/null || echo not-installed)"
-tuner_bin="$(command -v banyux-tuner 2>/dev/null || echo not-installed)"
-gov="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo unavailable)"
-drv="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_driver 2>/dev/null || echo unavailable)"
-swap_val="$(cat /proc/sys/vm/swappiness 2>/dev/null || echo unavailable)"
+json_esc() {
+    printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+cc_raw="$(command -v banyux-control-center 2>/dev/null || echo not-installed)"
+tuner_raw="$(command -v banyux-tuner 2>/dev/null || echo not-installed)"
+gov_raw="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_governor 2>/dev/null || echo unavailable)"
+drv_raw="$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_driver 2>/dev/null || echo unavailable)"
+swap_raw="$(cat /proc/sys/vm/swappiness 2>/dev/null || echo unavailable)"
+cc_bin="$(json_esc "$cc_raw")"
+tuner_bin="$(json_esc "$tuner_raw")"
+gov="$(json_esc "$gov_raw")"
+drv="$(json_esc "$drv_raw")"
+swap_val="$(json_esc "$swap_raw")"
 mukti_emit "{\"control_center\":\"${cc_bin}\",\"tuner\":\"${tuner_bin}\",\"driver\":\"${drv}\",\"governor\":\"${gov}\",\"swappiness\":\"${swap_val}\"}"
 @end
 
 @rust
-fn extract_field<'a>(raw: &'a str, key: &str) -> &'a str {
+fn extract_field(raw: &str, key: &str) -> String {
     let needle = format!("\"{key}\":\"");
     let Some(start) = raw.find(&needle) else {
-        return "unknown";
+        return "unknown".to_string();
     };
-    let rest = &raw[start + needle.len()..];
-    let end = rest.find('"').unwrap_or(rest.len());
-    &rest[..end]
+    let mut out = String::new();
+    let mut chars = raw[start + needle.len()..].chars();
+    while let Some(ch) = chars.next() {
+        if ch == '\\' {
+            if let Some(esc) = chars.next() {
+                out.push(esc);
+            }
+        } else if ch == '"' {
+            break;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
 }
 
 fn main() {

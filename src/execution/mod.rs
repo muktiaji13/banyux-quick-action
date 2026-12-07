@@ -7,6 +7,7 @@ pub mod process_runner;
 
 use crate::error::QaError;
 use crate::fs_safe::sanitize_text;
+use crate::integration::desktop_env::probe_live_session;
 use crate::model::{
     ActionItem, ActionPayload, Availability, ConfirmationPolicy, DirectOutcomeKind,
     ExecutionOutcome,
@@ -37,10 +38,28 @@ impl Dispatcher {
                 program,
                 args,
                 working_dir,
+                terminal,
                 ..
             } => {
                 validate_argv(program, args)?;
-                if !dry_run {
+                if *terminal {
+                    let probe = probe_live_session();
+                    let Some(term_bin) = probe.terminal_bin.as_deref() else {
+                        return Err(QaError::Unsupported(
+                            "No supported terminal emulator found on PATH for Terminal=true application"
+                                .to_string(),
+                        ));
+                    };
+                    let (wrapped_prog, wrapped_args) =
+                        resolve_terminal_launch_argv(term_bin, program, args);
+                    if !dry_run {
+                        spawn_detached_process(
+                            &wrapped_prog,
+                            &wrapped_args,
+                            working_dir.as_deref(),
+                        )?;
+                    }
+                } else if !dry_run {
                     spawn_detached_process(program, args, working_dir.as_deref())?;
                 }
                 Ok(ExecutionOutcome::Launched {
@@ -110,6 +129,26 @@ impl Dispatcher {
             }),
         }
     }
+}
+
+pub fn resolve_terminal_launch_argv(
+    terminal_bin: &Path,
+    program: &str,
+    args: &[String],
+) -> (String, Vec<String>) {
+    let term_name = terminal_bin
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let sep = match term_name {
+        "gnome-terminal" | "ptyxis" | "kgx" => "--",
+        _ => "-e",
+    };
+    let mut wrapped = Vec::with_capacity(args.len() + 2);
+    wrapped.push(sep.to_string());
+    wrapped.push(program.to_string());
+    wrapped.extend_from_slice(args);
+    (terminal_bin.to_string_lossy().into_owned(), wrapped)
 }
 
 pub fn validate_argv(program: &str, args: &[String]) -> Result<(), QaError> {

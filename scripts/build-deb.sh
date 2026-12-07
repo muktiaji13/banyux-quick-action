@@ -91,11 +91,9 @@ else
     BINARY_SRC="${REPO_ROOT}/target/release/banyux-quick-action"
 fi
 
-# Ensure built-in @c/@cpp/@go/@rust workflow blocks are precompiled
-if [[ ! -f "${REPO_ROOT}/resources/workflows/precompiled/system_snapshot.block0" ]]; then
-    info "Precompiling OS .mkti workflow blocks..."
-    bash "${SCRIPT_DIR}/precompile-workflows.sh" "${REPO_ROOT}/resources/workflows/precompiled"
-fi
+# Always refresh precompiled @c/@cpp/@go/@rust workflow blocks so packages never ship stale binaries
+info "Precompiling OS .mkti workflow blocks..."
+bash "${SCRIPT_DIR}/precompile-workflows.sh" "${REPO_ROOT}/resources/workflows/precompiled"
 
 ELF_MACHINE="$(LC_ALL=C readelf -h "${BINARY_SRC}" | awk -F: '/Machine:/ { gsub(/^[ \t]+/, "", $2); print $2; exit }')"
 case "${ELF_MACHINE}" in
@@ -150,7 +148,7 @@ Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_KB}
 Maintainer: Mukutist <banyux-dev@mukutist.my.id>
 Homepage: https://mukutist.my.id
-Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.10), libcairo2, libglib2.0-0t64 (>= 2.76) | libglib2.0-0 (>= 2.76), libgcc-s1 (>= 4.2), librsvg2-common
+Depends: libc6 (>= 2.34), libgtk-4-1 (>= 4.10), libcairo2, libglib2.0-0t64 (>= 2.76) | libglib2.0-0 (>= 2.76), libgcc-s1 (>= 4.2), libstdc++6, librsvg2-common
 Recommends: python3, sqlite3, desktop-file-utils, xdg-utils, gsettings-desktop-schemas
 Description: Native GTK4 desktop action launcher and command palette for BANYUX OS
  BANYUX Quick Action provides a fast, keyboard-first floating command

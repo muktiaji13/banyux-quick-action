@@ -2,7 +2,10 @@
 // Copyright (C) 2026 Mukutist
 
 use crate::error::QaError;
-use crate::fs_safe::{read_regular_file_nofollow, sanitize_text, strip_trailing_slashes_path};
+use crate::fs_safe::{
+    open_dir_nofollow, read_regular_file_nofollow, sanitize_text, strip_trailing_slashes_path,
+};
+use crate::providers::workflows::compute_sha256_hex;
 use mukutistsh::languages::{build_or_get_compiled_binary, PreparedEnv};
 use mukutistsh::runtime::executor::{execute_script, ExecutionOptions};
 use mukutistsh::runtime::ipc::IpcContext;
@@ -17,9 +20,29 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub fn execute_workflow_direct(
-    _workflow_id: &str,
+    workflow_id: &str,
     script_path: &Path,
     precompiled_dir: Option<&Path>,
+    data_dir: &Path,
+    args: &[String],
+    timeout_secs: u64,
+) -> Result<String, QaError> {
+    execute_workflow_direct_verified(
+        workflow_id,
+        script_path,
+        precompiled_dir,
+        None,
+        data_dir,
+        args,
+        timeout_secs,
+    )
+}
+
+pub fn execute_workflow_direct_verified(
+    workflow_id: &str,
+    script_path: &Path,
+    precompiled_dir: Option<&Path>,
+    expected_sha256: Option<&str>,
     data_dir: &Path,
     args: &[String],
     timeout_secs: u64,
@@ -48,6 +71,15 @@ pub fn execute_workflow_direct(
         ));
     }
 
+    if let Some(exp_sha) = expected_sha256.filter(|s| !s.trim().is_empty()) {
+        let actual_sha = compute_sha256_hex(&bytes);
+        if !actual_sha.eq_ignore_ascii_case(exp_sha.trim()) {
+            return Err(QaError::SafetyViolation(format!(
+                "Execution-time SHA-256 mismatch for '{workflow_id}'"
+            )));
+        }
+    }
+
     let source = String::from_utf8(bytes)
         .map_err(|_| QaError::Validation("Workflow script is not valid UTF-8".to_string()))?;
     let blocks = parse_script(&source)
@@ -55,19 +87,29 @@ pub fn execute_workflow_direct(
     let _ = validate_script(&blocks)
         .map_err(|e| QaError::Validation(format!("Failed validating .mkti workflow: {e}")))?;
 
-    let _ = fs::create_dir_all(data_dir);
-    let cache_dir = data_dir.join("mukti_cache");
+    let effective_data_dir: PathBuf = if fs::create_dir_all(data_dir).is_ok() && data_dir.is_dir() {
+        data_dir.to_path_buf()
+    } else {
+        let euid = unsafe { libc::geteuid() };
+        let fallback = std::env::temp_dir().join(format!("banyux-qa-runtime-{euid}"));
+        let _ = fs::create_dir_all(&fallback);
+        fallback
+    };
+    let cache_dir = effective_data_dir.join("mukti_cache");
     let _ = fs::create_dir_all(&cache_dir);
-    let sqlite_db = data_dir.join("workflow_audit.db");
+    let sqlite_db = effective_data_dir.join("workflow_audit.db");
 
     let mut precompiled_binaries: HashMap<usize, PathBuf> = HashMap::new();
     let stem = fname.trim_end_matches(".mkti");
     if let Some(pdir) = precompiled_dir {
-        for blk in &blocks {
-            let cand = pdir.join(format!("{stem}.block{}", blk.index));
-            if let Ok(meta) = fs::symlink_metadata(&cand) {
-                if meta.file_type().is_file() && (meta.permissions().mode() & 0o111 != 0) {
-                    precompiled_binaries.insert(blk.index, cand);
+        if open_dir_nofollow(pdir).is_ok() {
+            for blk in &blocks {
+                let cand = pdir.join(format!("{stem}.block{}", blk.index));
+                if let Ok(meta) = fs::symlink_metadata(&cand) {
+                    let m = meta.permissions().mode();
+                    if meta.file_type().is_file() && (m & 0o111 != 0) && (m & 0o002 == 0) {
+                        precompiled_binaries.insert(blk.index, cand);
+                    }
                 }
             }
         }
@@ -79,8 +121,8 @@ pub fn execute_workflow_direct(
         args: args.to_vec(),
         stop_on_error: true,
         quiet: true,
-        working_dir: Some(data_dir.to_path_buf()),
-        cache_dir: Some(cache_dir),
+        working_dir: effective_data_dir.is_dir().then_some(effective_data_dir),
+        cache_dir: cache_dir.is_dir().then_some(cache_dir),
         parallel: false,
         max_jobs: None,
         extra_env: vec![(

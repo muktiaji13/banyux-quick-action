@@ -33,12 +33,24 @@ int main(void) {
         kernel = uts.release;
     }
 
+    char safe_kernel[192];
+    size_t j = 0;
+    for (size_t i = 0; kernel[i] != '\0' && j + 2 < sizeof(safe_kernel); ++i) {
+        unsigned char c = (unsigned char)kernel[i];
+        if (c < 0x20) continue;
+        if (c == '"' || c == '\\') {
+            safe_kernel[j++] = '\\';
+        }
+        safe_kernel[j++] = (char)c;
+    }
+    safe_kernel[j] = '\0';
+
     char json[512];
     snprintf(
         json,
         sizeof(json),
         "{\"kernel\":\"%s\",\"uptime_secs\":%ld,\"load_1m\":%.2f,\"total_ram_mib\":%.0f,\"free_ram_mib\":%.0f,\"root_total_gib\":%.1f,\"root_avail_gib\":%.1f}",
-        kernel,
+        safe_kernel,
         (long)si.uptime,
         load_1m,
         total_ram_mib,

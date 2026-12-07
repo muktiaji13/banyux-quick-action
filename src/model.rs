@@ -102,6 +102,8 @@ pub enum ActionPayload {
         args: Vec<String>,
         timeout_secs: u64,
         builtin: bool,
+        #[serde(default)]
+        expected_sha256: Option<String>,
     },
     MockNoop {
         summary: String,

@@ -212,7 +212,7 @@ impl LauncherWindow {
         // Search entry live filter (in-memory, < 1 ms, zero subprocess spawning)
         let self_q = self.clone();
         self.search_entry.connect_changed(move |_| {
-            self_q.confirm_banner.hide();
+            self_q.cancel_confirm_dialog();
             self_q.refresh_results();
         });
 
@@ -388,6 +388,7 @@ impl LauncherWindow {
     }
 
     pub fn set_category_filter(&self, category: Option<ActionCategory>) {
+        self.cancel_confirm_dialog();
         self.state.borrow_mut().active_category = category;
         for (cat_opt, btn) in &self.category_buttons {
             if *cat_opt == category {
@@ -479,6 +480,7 @@ impl LauncherWindow {
     }
 
     pub fn select_next(&self) {
+        self.cancel_confirm_dialog();
         let count = self.visible_result_count();
         if count == 0 {
             return;
@@ -497,6 +499,7 @@ impl LauncherWindow {
     }
 
     pub fn select_prev(&self) {
+        self.cancel_confirm_dialog();
         let count = self.visible_result_count();
         if count == 0 {
             return;
@@ -507,12 +510,14 @@ impl LauncherWindow {
         };
         if let Some(row) = self.list_box.row_at_index(prev_idx as i32) {
             self.list_box.select_row(Some(&row));
+            row.grab_focus();
             let _ = self.search_entry.grab_focus();
             self.search_entry.set_position(-1);
         }
     }
 
     pub fn toggle_selected_favorite(&self) {
+        self.cancel_confirm_dialog();
         let Some(id) = self.selected_action_id() else {
             return;
         };

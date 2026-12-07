@@ -21,6 +21,7 @@ static void scan_bounded(const std::string &path, int depth, unsigned long long 
     if (!dp) return;
     struct dirent *de;
     while ((de = readdir(dp)) != nullptr) {
+        if (files >= 3000) break;
         std::string name(de->d_name);
         if (name == "." || name == "..") continue;
         std::string child = path + "/" + name;
@@ -60,6 +61,7 @@ int main() {
 @end
 
 @sql
+-- db: workflow_audit.db
 CREATE TABLE IF NOT EXISTS storage_audit_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     recorded_at TEXT DEFAULT CURRENT_TIMESTAMP,

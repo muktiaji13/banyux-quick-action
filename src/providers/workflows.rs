@@ -180,6 +180,7 @@ pub fn discover_approved_workflows(
         if mode & 0o002 != 0 {
             continue;
         }
+        let expected_sha = compute_sha256_hex(&bytes);
         let Ok(src) = String::from_utf8(bytes) else {
             continue;
         };
@@ -205,6 +206,7 @@ pub fn discover_approved_workflows(
                 args: Vec::new(),
                 timeout_secs: 25,
                 builtin: true,
+                expected_sha256: Some(expected_sha),
             },
         });
     }
@@ -252,6 +254,7 @@ pub fn discover_approved_workflows(
                 args: spec.args.clone(),
                 timeout_secs: spec.timeout_secs.clamp(1, 300),
                 builtin: false,
+                expected_sha256: spec.expected_sha256.clone(),
             },
         });
     }
@@ -304,5 +307,6 @@ fn is_executable_regular(path: &Path) -> bool {
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return false;
     };
-    meta.file_type().is_file() && (meta.permissions().mode() & 0o111 != 0)
+    let mode = meta.permissions().mode();
+    meta.file_type().is_file() && (mode & 0o111 != 0) && (mode & 0o002 == 0)
 }
