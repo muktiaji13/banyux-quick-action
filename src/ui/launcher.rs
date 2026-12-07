@@ -4,6 +4,8 @@
 use crate::model::{
     ActionCategory, ActionItem, ActionPayload, Availability, ConfirmationPolicy, DirectOutcomeKind,
 };
+use crate::search::engine::SearchEngine;
+use crate::search::ranking::RecentBoostMap;
 use crate::ui::confirm_dialog::ConfirmBanner;
 use crate::ui::feedback_drawer::FeedbackDrawer;
 use crate::ui::icons::build_search_prefix_icon;
@@ -27,9 +29,8 @@ pub type ActivateHandler = Rc<dyn Fn(&ActionItem, bool, &LauncherWindow)>;
 pub type FavoriteToggleHandler = Rc<dyn Fn(&str, bool)>;
 
 struct LauncherState {
-    all_items: Vec<ActionItem>,
+    engine: SearchEngine,
     visible_items: Vec<ActionItem>,
-    favorites: BTreeSet<String>,
     active_category: Option<ActionCategory>,
     pending_confirm_item: Option<ActionItem>,
     on_activate: Option<ActivateHandler>,
@@ -176,10 +177,12 @@ impl LauncherWindow {
 
         window.set_child(Some(&outer));
 
+        let mut engine = SearchEngine::new();
+        engine.set_items(items);
+
         let state = Rc::new(RefCell::new(LauncherState {
-            all_items: items,
+            engine,
             visible_items: Vec::new(),
-            favorites: BTreeSet::new(),
             active_category: None,
             pending_confirm_item: None,
             on_activate: None,
@@ -334,12 +337,32 @@ impl LauncherWindow {
     }
 
     pub fn set_items(&self, items: Vec<ActionItem>) {
-        self.state.borrow_mut().all_items = items;
+        self.state.borrow_mut().engine.set_items(items);
+        self.refresh_results();
+    }
+
+    pub fn append_items_dedup(&self, more: Vec<ActionItem>) {
+        {
+            let mut st = self.state.borrow_mut();
+            let mut cur = st.engine.items().to_vec();
+            let seen: BTreeSet<String> = cur.iter().map(|i| i.id.clone()).collect();
+            for item in more {
+                if !seen.contains(&item.id) {
+                    cur.push(item);
+                }
+            }
+            st.engine.set_items(cur);
+        }
         self.refresh_results();
     }
 
     pub fn set_favorites(&self, favs: BTreeSet<String>) {
-        self.state.borrow_mut().favorites = favs;
+        self.state.borrow_mut().engine.set_favorites(favs);
+        self.refresh_results();
+    }
+
+    pub fn set_recents(&self, recents: RecentBoostMap) {
+        self.state.borrow_mut().engine.set_recents(recents);
         self.refresh_results();
     }
 
@@ -395,42 +418,12 @@ impl LauncherWindow {
     }
 
     pub fn refresh_results(&self) {
-        let query_norm = self.search_entry.text().trim().to_ascii_lowercase();
+        let raw_q = self.search_entry.text().to_string();
         let (visible, favs, total_count) = {
             let st = self.state.borrow();
-            let active_cat = st.active_category;
-            let mut matched: Vec<ActionItem> = st
-                .all_items
-                .iter()
-                .filter(|item| {
-                    if let Some(cat) = active_cat {
-                        if item.category != cat {
-                            return false;
-                        }
-                    }
-                    if query_norm.is_empty() {
-                        return true;
-                    }
-                    item.title.to_ascii_lowercase().contains(&query_norm)
-                        || item.description.to_ascii_lowercase().contains(&query_norm)
-                        || item
-                            .keywords
-                            .iter()
-                            .any(|k| k.to_ascii_lowercase().contains(&query_norm))
-                })
-                .take(40)
-                .cloned()
-                .collect();
-
-            // Favorites sort first when query is empty
-            if query_norm.is_empty() {
-                matched.sort_by(|a, b| {
-                    let fa = st.favorites.contains(&a.id);
-                    let fb = st.favorites.contains(&b.id);
-                    fb.cmp(&fa).then_with(|| a.title.cmp(&b.title))
-                });
-            }
-            (matched, st.favorites.clone(), st.all_items.len())
+            let scored = st.engine.search(&raw_q, st.active_category, 40);
+            let items: Vec<ActionItem> = scored.into_iter().map(|s| s.item).collect();
+            (items, st.engine.favorites().clone(), st.engine.item_count())
         };
 
         while let Some(child) = self.list_box.first_child() {
@@ -525,13 +518,15 @@ impl LauncherWindow {
         };
         let (now_fav, cb) = {
             let mut st = self.state.borrow_mut();
-            let added = if st.favorites.contains(&id) {
-                st.favorites.remove(&id);
+            let mut favs = st.engine.favorites().clone();
+            let added = if favs.contains(&id) {
+                favs.remove(&id);
                 false
             } else {
-                st.favorites.insert(id.clone());
+                favs.insert(id.clone());
                 true
             };
+            st.engine.set_favorites(favs);
             (added, st.on_favorite_toggle.clone())
         };
         if let Some(handler) = cb {

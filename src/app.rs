@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Mukutist
 
 use crate::error::QaError;
-use crate::ui::launcher::{build_mock_seed_items, LauncherWindow};
+use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
+use crate::search::engine::SearchEngine;
+use crate::ui::launcher::LauncherWindow;
 use crate::ui::load_css_provider;
 use gtk4::gio::ApplicationFlags;
 use gtk4::prelude::*;
@@ -218,14 +220,7 @@ pub fn run() -> i32 {
             println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
             0
         }
-        CliCommand::SearchCli { query, json } => {
-            if json {
-                println!("[]");
-            } else {
-                println!("No results for '{query}'");
-            }
-            0
-        }
+        CliCommand::SearchCli { query, json } => run_headless_search(&query, json),
         CliCommand::RegisterShortcut { .. } | CliCommand::Doctor => {
             println!("{APP_NAME} diagnostic check ready.");
             0
@@ -284,13 +279,17 @@ fn run_gtk_application() -> i32 {
             return 0;
         }
 
-        let launcher = LauncherWindow::new_for_app(app, build_mock_seed_items());
+        let launcher = LauncherWindow::new_for_app(app, Vec::new());
         if let Some(q) = init_q {
             launcher.set_query(&q);
         }
+        spawn_background_provider_load(&launcher);
         let slot_cleanup = Rc::clone(&launcher_slot);
         launcher.window().connect_close_request(move |_| {
             slot_cleanup.borrow_mut().take();
+            MAIN_LAUNCHER_SLOT.with(|s| {
+                s.borrow_mut().take();
+            });
             gtk4::glib::Propagation::Proceed
         });
         *launcher_slot.borrow_mut() = Some(launcher.clone());
@@ -305,4 +304,65 @@ fn run_gtk_application() -> i32 {
     } else {
         1
     }
+}
+
+pub fn collect_base_items() -> Vec<crate::model::ActionItem> {
+    let dirs = default_xdg_application_dirs();
+    let cur_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
+    discover_applications(&dirs, cur_desktop.as_deref(), None)
+}
+
+fn run_headless_search(query: &str, json: bool) -> i32 {
+    let items = collect_base_items();
+    let mut engine = SearchEngine::new();
+    engine.set_items(items);
+    let results = engine.search(query, None, 25);
+    if json {
+        let out_items: Vec<&crate::model::ActionItem> = results.iter().map(|s| &s.item).collect();
+        match serde_json::to_string_pretty(&out_items) {
+            Ok(s) => {
+                println!("{s}");
+                0
+            }
+            Err(e) => {
+                eprintln!("Error serializing search output: {e}");
+                1
+            }
+        }
+    } else {
+        if results.is_empty() {
+            println!("No matching actions for '{query}'.");
+        } else {
+            for r in &results {
+                println!(
+                    "[{}] {} — {}",
+                    r.item.category.badge_label(),
+                    r.item.title,
+                    r.item.description
+                );
+            }
+        }
+        0
+    }
+}
+
+thread_local! {
+    static MAIN_LAUNCHER_SLOT: RefCell<Option<LauncherWindow>> = const { RefCell::new(None) };
+}
+
+fn spawn_background_provider_load(launcher: &LauncherWindow) {
+    MAIN_LAUNCHER_SLOT.with(|slot| {
+        *slot.borrow_mut() = Some(launcher.clone());
+    });
+
+    std::thread::spawn(move || {
+        let items = collect_base_items();
+        gtk4::glib::MainContext::default().invoke(move || {
+            MAIN_LAUNCHER_SLOT.with(|slot| {
+                if let Some(ui) = slot.borrow().as_ref() {
+                    ui.append_items_dedup(items);
+                }
+            });
+        });
+    });
 }
