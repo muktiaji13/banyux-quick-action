@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
+use crate::config::{load_config, save_config, AppConfig, QaPaths, ThemePreference};
 use crate::error::QaError;
 use crate::execution::Dispatcher;
+use crate::history::{load_history, record_execution};
 use crate::integration::desktop_env::probe_live_session;
 use crate::model::ExecutionOutcome;
 use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
-use crate::providers::files::{scan_user_files_and_folders, FileSearchConfig};
+use crate::providers::custom_actions::build_custom_actions;
+use crate::providers::files::scan_user_files_and_folders;
 use crate::providers::quick_settings::build_quick_settings_actions;
 use crate::providers::system_actions::build_system_actions;
 use crate::search::engine::SearchEngine;
@@ -285,34 +288,69 @@ fn run_gtk_application() -> i32 {
             return 0;
         }
 
+        let paths = QaPaths::live_default();
+        let cfg = load_config(&paths).unwrap_or_default();
+        let hist = load_history(&paths);
+
+        let mut merged_favs = cfg.favorites.clone();
+        for ca in &cfg.custom_actions {
+            if ca.enabled && ca.favorite {
+                merged_favs.insert(format!("custom.{}", ca.id));
+            }
+        }
+
         let launcher = LauncherWindow::new_for_app(app, Vec::new());
-        launcher.set_activate_handler(Rc::new(
-            |item, confirmed, win| match Dispatcher::execute_item(item, confirmed, false) {
-                Ok(ExecutionOutcome::Launched { .. }) => {
-                    win.window().close();
+        launcher.set_light_theme(cfg.theme == ThemePreference::Light);
+        launcher.set_favorites(merged_favs);
+        launcher.set_recents(hist.to_boost_map());
+
+        let fav_paths = paths.clone();
+        launcher.set_favorite_toggle_handler(Rc::new(move |action_id, is_fav| {
+            if let Ok(mut current) = load_config(&fav_paths) {
+                if is_fav {
+                    current.favorites.insert(action_id.to_string());
+                } else {
+                    current.favorites.remove(action_id);
                 }
-                Ok(ExecutionOutcome::OpenedSettingsPage { summary }) => {
-                    win.show_feedback("Opened Settings Page", &summary, false);
-                    win.window().close();
-                }
-                Ok(ExecutionOutcome::AppliedDirectly { summary }) => {
-                    win.show_feedback("Setting Applied", &summary, false);
-                }
-                Ok(ExecutionOutcome::CompletedWithOutput { summary, output }) => {
-                    win.show_feedback(&summary, &output, false);
-                }
-                Ok(ExecutionOutcome::Cancelled { summary }) => {
-                    win.show_feedback("Cancelled", &summary, false);
+                let _ = save_config(&fav_paths, &current);
+            }
+        }));
+
+        let exec_paths = paths.clone();
+        launcher.set_activate_handler(Rc::new(move |item, confirmed, win| {
+            match Dispatcher::execute_item(item, confirmed, false) {
+                Ok(outcome) => {
+                    if let Ok(updated_hist) = record_execution(&exec_paths, &item.id) {
+                        win.set_recents(updated_hist.to_boost_map());
+                    }
+                    match outcome {
+                        ExecutionOutcome::Launched { .. } => {
+                            win.window().close();
+                        }
+                        ExecutionOutcome::OpenedSettingsPage { summary } => {
+                            win.show_feedback("Opened Settings Page", &summary, false);
+                            win.window().close();
+                        }
+                        ExecutionOutcome::AppliedDirectly { summary } => {
+                            win.show_feedback("Setting Applied", &summary, false);
+                        }
+                        ExecutionOutcome::CompletedWithOutput { summary, output } => {
+                            win.show_feedback(&summary, &output, false);
+                        }
+                        ExecutionOutcome::Cancelled { summary } => {
+                            win.show_feedback("Cancelled", &summary, false);
+                        }
+                    }
                 }
                 Err(err) => {
                     win.show_feedback("Action Failed", &err.to_string(), false);
                 }
-            },
-        ));
+            }
+        }));
         if let Some(q) = init_q {
             launcher.set_query(&q);
         }
-        spawn_background_provider_load(&launcher);
+        spawn_background_provider_load(&launcher, cfg);
         let slot_cleanup = Rc::clone(&launcher_slot);
         launcher.window().connect_close_request(move |_| {
             slot_cleanup.borrow_mut().take();
@@ -335,23 +373,38 @@ fn run_gtk_application() -> i32 {
     }
 }
 
-pub fn collect_base_items() -> Vec<crate::model::ActionItem> {
+pub fn collect_base_items(cfg: &AppConfig) -> Vec<crate::model::ActionItem> {
     let probe = probe_live_session();
     let mut all = build_system_actions(&probe);
     all.extend(build_quick_settings_actions(&probe));
+    all.extend(build_custom_actions(&cfg.custom_actions, None));
     let dirs = default_xdg_application_dirs();
     let cur_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
     all.extend(discover_applications(&dirs, cur_desktop.as_deref(), None));
+    all.retain(|item| cfg.enabled_categories.contains(&item.category));
     all
 }
 
 fn run_headless_search(query: &str, json: bool) -> i32 {
-    let mut items = collect_base_items();
-    items.extend(scan_user_files_and_folders(
-        &FileSearchConfig::default(),
-        None,
-    ));
+    let paths = QaPaths::live_default();
+    let cfg = load_config(&paths).unwrap_or_default();
+    let hist = load_history(&paths);
+
+    let mut items = collect_base_items(&cfg);
+    if cfg.enabled_categories.iter().any(|c| {
+        matches!(
+            c,
+            crate::model::ActionCategory::File | crate::model::ActionCategory::Folder
+        )
+    }) {
+        let mut files = scan_user_files_and_folders(&cfg.file_search, None);
+        files.retain(|i| cfg.enabled_categories.contains(&i.category));
+        items.extend(files);
+    }
+
     let mut engine = SearchEngine::new();
+    engine.set_favorites(cfg.favorites);
+    engine.set_recents(hist.to_boost_map());
     engine.set_items(items);
     let results = engine.search(query, None, 25);
     if json {
@@ -387,14 +440,14 @@ thread_local! {
     static MAIN_LAUNCHER_SLOT: RefCell<Option<LauncherWindow>> = const { RefCell::new(None) };
 }
 
-fn spawn_background_provider_load(launcher: &LauncherWindow) {
+fn spawn_background_provider_load(launcher: &LauncherWindow, cfg: AppConfig) {
     MAIN_LAUNCHER_SLOT.with(|slot| {
         *slot.borrow_mut() = Some(launcher.clone());
     });
 
     std::thread::spawn(move || {
-        // Wave 1: instant system, quick-settings, and desktop applications
-        let base_items = collect_base_items();
+        // Wave 1: instant system, quick-settings, custom actions, and desktop applications
+        let base_items = collect_base_items(&cfg);
         gtk4::glib::MainContext::default().invoke(move || {
             MAIN_LAUNCHER_SLOT.with(|slot| {
                 if let Some(ui) = slot.borrow().as_ref() {
@@ -404,15 +457,23 @@ fn spawn_background_provider_load(launcher: &LauncherWindow) {
         });
 
         // Wave 2: bounded user file & folder scan off-thread
-        let file_items = scan_user_files_and_folders(&FileSearchConfig::default(), None);
-        if !file_items.is_empty() {
-            gtk4::glib::MainContext::default().invoke(move || {
-                MAIN_LAUNCHER_SLOT.with(|slot| {
-                    if let Some(ui) = slot.borrow().as_ref() {
-                        ui.append_items_dedup(file_items);
-                    }
+        if cfg.enabled_categories.iter().any(|c| {
+            matches!(
+                c,
+                crate::model::ActionCategory::File | crate::model::ActionCategory::Folder
+            )
+        }) {
+            let mut file_items = scan_user_files_and_folders(&cfg.file_search, None);
+            file_items.retain(|i| cfg.enabled_categories.contains(&i.category));
+            if !file_items.is_empty() {
+                gtk4::glib::MainContext::default().invoke(move || {
+                    MAIN_LAUNCHER_SLOT.with(|slot| {
+                        if let Some(ui) = slot.borrow().as_ref() {
+                            ui.append_items_dedup(file_items);
+                        }
+                    });
                 });
-            });
+            }
         }
     });
 }
