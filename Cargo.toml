@@ -1,0 +1,24 @@
+[package]
+name = "banyux-quick-action"
+version = "0.1.0"
+edition = "2021"
+description = "Native GTK4 desktop action launcher and command palette for BANYUX OS"
+homepage = "https://mukutist.my.id"
+license = "GPL-3.0-or-later"
+authors = ["Mukutist <banyux-dev@mukutist.my.id>"]
+
+[dependencies]
+gtk4 = { version = "0.9", features = ["v4_10"] }
+libc = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+mukutistsh = "0.1.0"
+
+[[test]]
+name = "gtk_ui_lifecycle_tests"
+harness = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

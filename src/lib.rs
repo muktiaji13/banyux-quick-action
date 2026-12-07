@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mukutist
+
+pub mod app;
+pub mod error;
+pub mod fs_safe;
+pub mod model;
+pub mod ui;

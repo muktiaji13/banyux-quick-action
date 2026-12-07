@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mukutist
+
+use crate::error::QaError;
+use crate::ui::launcher::{build_mock_seed_items, LauncherWindow};
+use crate::ui::load_css_provider;
+use gtk4::gio::ApplicationFlags;
+use gtk4::prelude::*;
+use std::cell::RefCell;
+use std::rc::Rc;
+
+pub const APP_ID: &str = "org.banyux.QuickAction";
+pub const APP_NAME: &str = "BANYUX Quick Action";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CliCommand {
+    LaunchGui {
+        toggle: bool,
+        initial_query: Option<String>,
+    },
+    SearchCli {
+        query: String,
+        json: bool,
+    },
+    RegisterShortcut {
+        accelerator: Option<String>,
+        force: bool,
+    },
+    Doctor,
+    RunWorkflowInternal {
+        workflow_id: String,
+        script_path: String,
+        precompiled_dir: Option<String>,
+        timeout_secs: u64,
+        args: Vec<String>,
+    },
+    Help,
+    Version,
+}
+
+pub fn is_running_as_root(euid: u32) -> bool {
+    euid == 0
+}
+
+pub fn parse_cli_args(args: &[String]) -> Result<CliCommand, QaError> {
+    let mut idx = 0;
+    let mut toggle = false;
+    let mut initial_query: Option<String> = None;
+    let mut search_cli: Option<String> = None;
+    let mut json = false;
+    let mut register_shortcut = false;
+    let mut shortcut_accel: Option<String> = None;
+    let mut force = false;
+
+    while idx < args.len() {
+        match args[idx].as_str() {
+            "-h" | "--help" => return Ok(CliCommand::Help),
+            "-V" | "--version" => return Ok(CliCommand::Version),
+            "--doctor" => return Ok(CliCommand::Doctor),
+            "--toggle" => {
+                toggle = true;
+                idx += 1;
+            }
+            "--json" => {
+                json = true;
+                idx += 1;
+            }
+            "--force" => {
+                force = true;
+                idx += 1;
+            }
+            "--query" => {
+                let Some(val) = args.get(idx + 1) else {
+                    return Err(QaError::Validation(
+                        "--query requires a text argument".to_string(),
+                    ));
+                };
+                initial_query = Some(val.clone());
+                idx += 2;
+            }
+            "--search-cli" => {
+                let Some(val) = args.get(idx + 1) else {
+                    return Err(QaError::Validation(
+                        "--search-cli requires a query string".to_string(),
+                    ));
+                };
+                search_cli = Some(val.clone());
+                idx += 2;
+            }
+            "--register-shortcut" => {
+                register_shortcut = true;
+                if let Some(next) = args.get(idx + 1) {
+                    if !next.starts_with('-') {
+                        shortcut_accel = Some(next.clone());
+                        idx += 2;
+                        continue;
+                    }
+                }
+                idx += 1;
+            }
+            "--run-workflow-internal" => {
+                let Some(wf_id) = args.get(idx + 1) else {
+                    return Err(QaError::Validation(
+                        "Missing workflow_id for internal runner".to_string(),
+                    ));
+                };
+                let Some(script_path) = args.get(idx + 2) else {
+                    return Err(QaError::Validation(
+                        "Missing script_path for internal runner".to_string(),
+                    ));
+                };
+                let mut precompiled_dir: Option<String> = None;
+                let mut timeout_secs: u64 = 30;
+                let mut wf_args: Vec<String> = Vec::new();
+                let mut j = idx + 3;
+                while j < args.len() {
+                    match args[j].as_str() {
+                        "--precompiled-dir" => {
+                            if let Some(d) = args.get(j + 1) {
+                                precompiled_dir = Some(d.clone());
+                                j += 2;
+                            } else {
+                                return Err(QaError::Validation(
+                                    "--precompiled-dir requires a path".to_string(),
+                                ));
+                            }
+                        }
+                        "--timeout-secs" => {
+                            if let Some(t) = args.get(j + 1) {
+                                timeout_secs = t.parse::<u64>().unwrap_or(30).max(1);
+                                j += 2;
+                            } else {
+                                return Err(QaError::Validation(
+                                    "--timeout-secs requires an integer".to_string(),
+                                ));
+                            }
+                        }
+                        "--" => {
+                            wf_args.extend_from_slice(&args[j + 1..]);
+                            break;
+                        }
+                        other => {
+                            wf_args.push(other.to_string());
+                            j += 1;
+                        }
+                    }
+                }
+                return Ok(CliCommand::RunWorkflowInternal {
+                    workflow_id: wf_id.clone(),
+                    script_path: script_path.clone(),
+                    precompiled_dir,
+                    timeout_secs,
+                    args: wf_args,
+                });
+            }
+            unknown => {
+                return Err(QaError::Validation(format!(
+                    "Unknown option '{unknown}'. Run 'banyux-quick-action --help' for usage."
+                )));
+            }
+        }
+    }
+
+    if let Some(q) = search_cli {
+        return Ok(CliCommand::SearchCli { query: q, json });
+    }
+    if register_shortcut {
+        return Ok(CliCommand::RegisterShortcut {
+            accelerator: shortcut_accel,
+            force,
+        });
+    }
+    Ok(CliCommand::LaunchGui {
+        toggle,
+        initial_query,
+    })
+}
+
+pub fn print_help() {
+    println!(
+        "\
+{APP_NAME} ({} v{})
+Native GTK4 desktop action launcher and command palette for BANYUX OS.
+
+USAGE:
+  banyux-quick-action [OPTIONS]
+
+OPTIONS:
+  --toggle                       Toggle visibility of an active instance or launch
+  --query <TEXT>                 Open launcher with <TEXT> pre-filled in search
+  --search-cli <TEXT> [--json]   Run headless search & deterministic ranking to stdout
+  --register-shortcut [ACCEL]    Check & register desktop shortcut (default: <Alt>space)
+  --force                        Override existing shortcut conflict during registration
+  --doctor                       Inspect desktop environment, shortcut & MukutistSh runtimes
+  -V, --version                  Print version information
+  -h, --help                     Print help message",
+        env!("CARGO_PKG_NAME"),
+        env!("CARGO_PKG_VERSION")
+    );
+}
+
+pub fn run() -> i32 {
+    let raw_args: Vec<String> = std::env::args().skip(1).collect();
+    let parsed = match parse_cli_args(&raw_args) {
+        Ok(cmd) => cmd,
+        Err(err) => {
+            eprintln!("Error: {err}");
+            return 2;
+        }
+    };
+
+    match parsed {
+        CliCommand::Help => {
+            print_help();
+            0
+        }
+        CliCommand::Version => {
+            println!("{} {}", env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION"));
+            0
+        }
+        CliCommand::SearchCli { query, json } => {
+            if json {
+                println!("[]");
+            } else {
+                println!("No results for '{query}'");
+            }
+            0
+        }
+        CliCommand::RegisterShortcut { .. } | CliCommand::Doctor => {
+            println!("{APP_NAME} diagnostic check ready.");
+            0
+        }
+        CliCommand::RunWorkflowInternal { .. } => 1,
+        CliCommand::LaunchGui { .. } => run_gtk_application(),
+    }
+}
+
+fn run_gtk_application() -> i32 {
+    let app = gtk4::Application::builder()
+        .application_id(APP_ID)
+        .flags(ApplicationFlags::HANDLES_COMMAND_LINE)
+        .build();
+
+    let active_launcher: Rc<RefCell<Option<LauncherWindow>>> = Rc::new(RefCell::new(None));
+
+    app.connect_startup(|_| {
+        let css = load_css_provider();
+        if let Some(display) = gtk4::gdk::Display::default() {
+            gtk4::style_context_add_provider_for_display(
+                &display,
+                &css,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+            );
+        }
+    });
+
+    let launcher_slot = Rc::clone(&active_launcher);
+    app.connect_command_line(move |app, cmd_line| {
+        let argv: Vec<String> = cmd_line
+            .arguments()
+            .into_iter()
+            .skip(1)
+            .map(|os| os.to_string_lossy().into_owned())
+            .collect();
+        let (toggle, init_q) = match parse_cli_args(&argv) {
+            Ok(CliCommand::LaunchGui {
+                toggle,
+                initial_query,
+            }) => (toggle, initial_query),
+            _ => (false, None),
+        };
+
+        let existing = launcher_slot.borrow().clone();
+        if let Some(existing_win) = existing {
+            if existing_win.window().is_visible() && toggle && init_q.is_none() {
+                existing_win.window().close();
+                return 0;
+            }
+            if let Some(q) = init_q {
+                existing_win.set_query(&q);
+            }
+            existing_win.window().present();
+            existing_win.focus_search();
+            return 0;
+        }
+
+        let launcher = LauncherWindow::new_for_app(app, build_mock_seed_items());
+        if let Some(q) = init_q {
+            launcher.set_query(&q);
+        }
+        let slot_cleanup = Rc::clone(&launcher_slot);
+        launcher.window().connect_close_request(move |_| {
+            slot_cleanup.borrow_mut().take();
+            gtk4::glib::Propagation::Proceed
+        });
+        *launcher_slot.borrow_mut() = Some(launcher.clone());
+        launcher.window().present();
+        launcher.focus_search();
+        0
+    });
+
+    let code = app.run();
+    if code == gtk4::glib::ExitCode::SUCCESS {
+        0
+    } else {
+        1
+    }
+}

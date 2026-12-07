@@ -1,0 +1,308 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* BANYUX Quick Action — Native GTK4 Stitch Command Palette Stylesheet */
+
+window.banyux-launcher-window {
+    background-color: #0B1220;
+    color: #F9FAFB;
+    border: 1px solid #1E293B;
+    border-radius: 12px;
+    font-family: "Instrument Sans", "Ubuntu", "Inter", "Cantarell", sans-serif;
+    font-size: 13px;
+}
+
+window.banyux-launcher-window.light-theme {
+    background-color: #F8FAFC;
+    color: #0F172A;
+    border-color: #CBD5E1;
+}
+
+.qa-outer-shell {
+    background-color: #0B1220;
+    padding: 12px;
+}
+
+window.banyux-launcher-window.light-theme .qa-outer-shell {
+    background-color: #F8FAFC;
+}
+
+.qa-search-header {
+    background-color: #0F172A;
+    border: 1px solid #334155;
+    border-radius: 9px;
+    padding: 8px 12px;
+}
+
+.qa-search-header:focus-within {
+    border-color: #38BDF8;
+}
+
+window.banyux-launcher-window.light-theme .qa-search-header {
+    background-color: #FFFFFF;
+    border-color: #CBD5E1;
+}
+
+entry.qa-search-entry {
+    background-image: none;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    outline: none;
+    color: #F9FAFB;
+    font-size: 15px;
+    font-weight: 500;
+    min-height: 28px;
+}
+
+window.banyux-launcher-window.light-theme entry.qa-search-entry {
+    color: #0F172A;
+}
+
+.qa-category-bar {
+    padding: 6px 2px 4px 2px;
+}
+
+button.qa-cat-pill {
+    background-image: none;
+    background-color: #111827;
+    color: #9CA3AF;
+    border: 1px solid #1E293B;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 11px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.qa-cat-pill:hover {
+    background-color: #1F2937;
+    color: #F9FAFB;
+}
+
+button.qa-cat-pill.active {
+    background-color: #273449;
+    color: #38BDF8;
+    border-color: #38BDF8;
+}
+
+window.banyux-launcher-window.light-theme button.qa-cat-pill {
+    background-color: #F1F5F9;
+    color: #475569;
+    border-color: #E2E8F0;
+}
+
+window.banyux-launcher-window.light-theme button.qa-cat-pill.active {
+    background-color: #EFF6FF;
+    color: #0284C7;
+    border-color: #0284C7;
+}
+
+.qa-results-scroll {
+    background-color: #111827;
+    border: 1px solid #1E293B;
+    border-radius: 8px;
+}
+
+window.banyux-launcher-window.light-theme .qa-results-scroll {
+    background-color: #FFFFFF;
+    border-color: #E2E8F0;
+}
+
+listbox.qa-result-list {
+    background-color: transparent;
+    padding: 4px;
+}
+
+listbox.qa-result-list > row {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    padding: 7px 10px;
+    margin-bottom: 2px;
+}
+
+listbox.qa-result-list > row:hover {
+    background-color: #1F2937;
+}
+
+listbox.qa-result-list > row:selected,
+listbox.qa-result-list > row.qa-row-selected {
+    background-color: #273449;
+    border-color: #38BDF8;
+}
+
+window.banyux-launcher-window.light-theme listbox.qa-result-list > row:selected,
+window.banyux-launcher-window.light-theme listbox.qa-result-list > row.qa-row-selected {
+    background-color: #EFF6FF;
+    border-color: #0284C7;
+}
+
+.qa-icon-badge {
+    background-color: #0F172A;
+    border: 1px solid #334155;
+    border-radius: 7px;
+    min-width: 32px;
+    min-height: 32px;
+}
+
+window.banyux-launcher-window.light-theme .qa-icon-badge {
+    background-color: #F1F5F9;
+    border-color: #CBD5E1;
+}
+
+.qa-row-title {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #F9FAFB;
+}
+
+window.banyux-launcher-window.light-theme .qa-row-title {
+    color: #0F172A;
+}
+
+.qa-row-desc {
+    font-size: 11.5px;
+    color: #9CA3AF;
+}
+
+window.banyux-launcher-window.light-theme .qa-row-desc {
+    color: #64748B;
+}
+
+.qa-badge-cat {
+    background-color: #0F172A;
+    color: #38BDF8;
+    border: 1px solid #1E293B;
+    border-radius: 5px;
+    padding: 2px 7px;
+    font-size: 10.5px;
+    font-weight: 600;
+}
+
+.qa-badge-fav {
+    color: #F59E0B;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.qa-badge-unavail {
+    background-color: #3B181E;
+    color: #FCA5A5;
+    border: 1px solid #7F1D1D;
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.qa-empty-box {
+    padding: 36px 20px;
+}
+
+.qa-empty-title {
+    font-size: 14px;
+    font-weight: 600;
+    color: #E2E8F0;
+}
+
+.qa-empty-sub {
+    font-size: 12px;
+    color: #64748B;
+}
+
+.qa-feedback-drawer {
+    background-color: #0F172A;
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 8px 10px;
+}
+
+.qa-feedback-status {
+    font-size: 12px;
+    font-weight: 600;
+    color: #38BDF8;
+}
+
+.qa-feedback-output {
+    font-family: "JetBrains Mono", "Ubuntu Mono", monospace;
+    font-size: 11.5px;
+    color: #E2E8F0;
+    background-color: #0B1220;
+    border-radius: 6px;
+    padding: 6px 8px;
+}
+
+.qa-confirm-banner {
+    background-color: #291D09;
+    border: 1px solid #D97706;
+    border-radius: 8px;
+    padding: 10px 12px;
+}
+
+.qa-confirm-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: #FBBF24;
+}
+
+.qa-confirm-desc {
+    font-size: 12px;
+    color: #FDE68A;
+}
+
+button.qa-btn-primary {
+    background-image: none;
+    background-color: #2563EB;
+    color: #FFFFFF;
+    border: 1px solid #3B82F6;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.qa-btn-primary:hover {
+    background-color: #1D4ED8;
+}
+
+button.qa-btn-danger {
+    background-image: none;
+    background-color: #DC2626;
+    color: #FFFFFF;
+    border: 1px solid #EF4444;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+button.qa-btn-secondary {
+    background-image: none;
+    background-color: #1E293B;
+    color: #E2E8F0;
+    border: 1px solid #334155;
+    border-radius: 6px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    box-shadow: none;
+}
+
+button.qa-btn-secondary:hover {
+    background-color: #334155;
+}
+
+.qa-footer-bar {
+    padding-top: 6px;
+}
+
+.qa-footer-hint {
+    font-size: 11px;
+    color: #64748B;
+}
+
+.qa-footer-stat {
+    font-size: 11px;
+    color: #94A3B8;
+}
