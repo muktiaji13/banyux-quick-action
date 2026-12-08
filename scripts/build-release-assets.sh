@@ -126,9 +126,68 @@ chmod 0644 "${OUT_DIR}/${TAR_FILENAME}"
 
 install -m 0644 "${REPO_ROOT}/packaging/release/INSTALL.md" "${OUT_DIR}/INSTALL.md"
 
+cat > "${OUT_DIR}/install.sh" <<EOF
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Standalone & Local Hybrid Installer for BANYUX Quick Action v${VERSION}
+set -euo pipefail
+umask 022
+
+SELF_DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "\${SELF_DIR}/scripts/install.sh" && ( -f "\${SELF_DIR}/banyux-quick-action" || -d "\${SELF_DIR}/target/release" ) ]]; then
+  exec bash "\${SELF_DIR}/scripts/install.sh" "\$@"
+fi
+
+REPO_SLUG="muktiaji13/banyux-quick-action"
+VER="${VERSION}"
+TAG="v\${VER}"
+DEB_NAME="banyux-quick-action_\${VER}_${ARCH_LABEL}.deb"
+TAR_NAME="banyux-quick-action-linux-${ARCH_LABEL}.tar.gz"
+BASE_URL="https://github.com/\${REPO_SLUG}/releases/download/\${TAG}"
+
+fetch_file() {
+  local url="\$1" dst="\$2"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fL --retry 3 -o "\${dst}" "\${url}"
+  elif command -v wget >/dev/null 2>&1; then
+    wget -O "\${dst}" "\${url}"
+  else
+    echo "Error: curl or wget is required to download release assets." >&2
+    exit 1
+  fi
+}
+
+WORK_TMP="\$(mktemp -d "\${TMPDIR:-/tmp}/banyux-qa-install.XXXXXX")"
+trap 'rm -rf "\${WORK_TMP}"' EXIT
+
+fetch_file "\${BASE_URL}/SHA256SUMS" "\${WORK_TMP}/SHA256SUMS"
+
+if [[ \$# -eq 0 && "\${EUID:-\$(id -u)}" -eq 0 ]] && command -v apt-get >/dev/null 2>&1; then
+  if [[ -f "\${SELF_DIR}/\${DEB_NAME}" ]]; then
+    cp "\${SELF_DIR}/\${DEB_NAME}" "\${WORK_TMP}/\${DEB_NAME}"
+  else
+    fetch_file "\${BASE_URL}/\${DEB_NAME}" "\${WORK_TMP}/\${DEB_NAME}"
+  fi
+  (cd "\${WORK_TMP}" && grep "  \${DEB_NAME}\$" SHA256SUMS | sha256sum -c -)
+  apt-get update -y || true
+  apt-get install -y "\${WORK_TMP}/\${DEB_NAME}"
+  exit 0
+fi
+
+if [[ -f "\${SELF_DIR}/\${TAR_NAME}" ]]; then
+  cp "\${SELF_DIR}/\${TAR_NAME}" "\${WORK_TMP}/\${TAR_NAME}"
+else
+  fetch_file "\${BASE_URL}/\${TAR_NAME}" "\${WORK_TMP}/\${TAR_NAME}"
+fi
+(cd "\${WORK_TMP}" && grep "  \${TAR_NAME}\$" SHA256SUMS | sha256sum -c -)
+tar -xzf "\${WORK_TMP}/\${TAR_NAME}" -C "\${WORK_TMP}"
+exec bash "\${WORK_TMP}/${BUNDLE_DIR_NAME}/install.sh" "\$@"
+EOF
+chmod 0755 "${OUT_DIR}/install.sh"
+
 (
     cd "${OUT_DIR}"
-    sha256sum "${DEB_FILENAME}" "${TAR_FILENAME}" "INSTALL.md" > SHA256SUMS
+    sha256sum "${DEB_FILENAME}" "${TAR_FILENAME}" "install.sh" "INSTALL.md" > SHA256SUMS
     chmod 0644 SHA256SUMS
     sha256sum -c SHA256SUMS
 )

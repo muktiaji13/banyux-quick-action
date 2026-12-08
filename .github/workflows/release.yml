@@ -56,6 +56,7 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy --no-self-update
           rustup default stable
+          rustup component add --toolchain stable rustfmt clippy
 
       - name: Check formatting and Clippy lints
         run: |
@@ -77,13 +78,14 @@ jobs:
           GTK_A11Y: none
           NO_AT_BRIDGE: "1"
         run: |
-          cargo test --locked --test search_and_ranking_tests --test desktop_and_providers_tests --test filesystem_search_tests --test config_and_custom_actions_tests --test security_adversarial_tests --test workflow_mukutistsh_tests --test performance_budget_tests
-          dbus-run-session -- xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test gtk_ui_lifecycle_tests
+          cargo test --locked --test search_and_ranking_tests --test desktop_and_providers_tests --test filesystem_search_tests --test config_and_custom_actions_tests --test security_adversarial_tests --test workflow_mukutistsh_tests --test review_regressions_tests --test performance_budget_tests
+          dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 1280x800x24" cargo test --locked --test gtk_ui_lifecycle_tests
 
-      - name: Build & verify release assets (.deb, .tar.gz, INSTALL.md, SHA256SUMS)
+      - name: Build & verify release assets (.deb, .tar.gz, install.sh, INSTALL.md, SHA256SUMS)
         run: |
           ./scripts/build-release-assets.sh --out-dir target/release-assets --binary target/release/banyux-quick-action
           DEB_FILE="target/release-assets/banyux-quick-action_${APP_VERSION}_amd64.deb"
+          test -f "target/release-assets/install.sh"
           (cd target/release-assets && sha256sum -c SHA256SUMS)
           sudo apt-get install -y "./${DEB_FILE}"
           dpkg --verify banyux-quick-action
@@ -98,9 +100,11 @@ jobs:
           path: |
             target/release-assets/banyux-quick-action_${{ env.APP_VERSION }}_amd64.deb
             target/release-assets/banyux-quick-action-linux-amd64.tar.gz
+            target/release-assets/install.sh
             target/release-assets/SHA256SUMS
             target/release-assets/INSTALL.md
           if-no-files-found: error
+          retention-days: 7
 
   publish-release:
     name: Publish GitHub Release
@@ -114,10 +118,12 @@ jobs:
         with:
           name: banyux-quick-action-assets-amd64
           path: dist-assets
-      - name: Publish GitHub Release
+      - name: Re-verify SHA256SUMS & publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          chmod +x dist-assets/install.sh
+          (cd dist-assets && sha256sum -c SHA256SUMS)
           TAG_NAME="${GITHUB_REF_NAME}"
           NOTES_FILE="packaging/release/RELEASE_NOTES_${TAG_NAME}.md"
           if gh release view "${TAG_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then

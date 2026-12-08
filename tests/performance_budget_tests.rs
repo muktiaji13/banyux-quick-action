@@ -140,7 +140,7 @@ fn documentation_and_release_deb_tarball_packaging_are_complete_and_verified() {
         "docs/installation.md",
         "packaging/debian/copyright",
         "packaging/release/INSTALL.md",
-        "packaging/release/RELEASE_NOTES_v0.1.0.md",
+        "packaging/release/RELEASE_NOTES_v0.1.1.md",
         ".github/workflows/release.yml",
         "scripts/build-deb.sh",
         "scripts/build-release-assets.sh",
@@ -182,10 +182,12 @@ fn documentation_and_release_deb_tarball_packaging_are_complete_and_verified() {
         String::from_utf8_lossy(&out.stderr)
     );
 
-    let deb = out_dir.join("banyux-quick-action_0.1.0_amd64.deb");
+    let ver = env!("CARGO_PKG_VERSION");
+    let deb = out_dir.join(format!("banyux-quick-action_{ver}_amd64.deb"));
     let tar = out_dir.join("banyux-quick-action-linux-amd64.tar.gz");
+    let inst = out_dir.join("install.sh");
     let sums = out_dir.join("SHA256SUMS");
-    assert!(deb.is_file() && tar.is_file() && sums.is_file());
+    assert!(deb.is_file() && tar.is_file() && inst.is_file() && sums.is_file());
 
     let sha_chk = Command::new("sha256sum")
         .current_dir(&out_dir)
