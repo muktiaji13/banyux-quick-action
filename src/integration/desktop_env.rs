@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mukutist
 
-use crate::providers::applications::resolve_executable_in_path;
+use crate::providers::applications::PathExecutableIndex;
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -67,6 +67,12 @@ pub struct SessionProbe {
 }
 
 pub fn probe_live_session() -> SessionProbe {
+    let path_os = std::env::var_os("PATH");
+    let path_index = PathExecutableIndex::build(path_os.as_deref());
+    probe_live_session_with_index(&path_index)
+}
+
+pub fn probe_live_session_with_index(path_index: &PathExecutableIndex) -> SessionProbe {
     let mut env_map = BTreeMap::new();
     for key in [
         "XDG_CURRENT_DESKTOP",
@@ -79,12 +85,19 @@ pub fn probe_live_session() -> SessionProbe {
             env_map.insert(key.to_string(), val);
         }
     }
-    let path_os = std::env::var_os("PATH");
-    probe_session_tools(path_os.as_deref(), &env_map)
+    probe_session_tools_with_index(path_index, &env_map)
 }
 
 pub fn probe_session_tools(
     path_env: Option<&OsStr>,
+    env_map: &BTreeMap<String, String>,
+) -> SessionProbe {
+    let path_index = PathExecutableIndex::build(path_env);
+    probe_session_tools_with_index(&path_index, env_map)
+}
+
+pub fn probe_session_tools_with_index(
+    path_index: &PathExecutableIndex,
     env_map: &BTreeMap<String, String>,
 ) -> SessionProbe {
     let desk_raw = env_map
@@ -125,7 +138,7 @@ pub fn probe_session_tools(
         SessionProtocol::Unknown
     };
 
-    let find = |bin: &str| resolve_executable_in_path(bin, path_env);
+    let find = |bin: &str| path_index.resolve(bin);
 
     let terminal_bin = [
         "ptyxis",

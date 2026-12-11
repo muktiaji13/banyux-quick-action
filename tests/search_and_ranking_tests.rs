@@ -168,3 +168,65 @@ fn favorites_and_recent_usage_boost_ties_and_empty_query_ordering() {
     let tied_ids: Vec<&str> = tied.iter().map(|r| r.item.id.as_str()).collect();
     assert_eq!(tied_ids, vec!["c", "b", "a"]);
 }
+
+#[test]
+fn relevant_apps_rank_ahead_of_folders_and_nested_files() {
+    let mut engine = SearchEngine::new();
+    engine.set_items(vec![
+        mk_item(
+            "unrelated_app",
+            "GIMP Image Editor",
+            "Create and edit graphics",
+            ActionCategory::Application,
+            &["photo", "graphics"],
+        ),
+        mk_item(
+            "nested_file",
+            "index.html",
+            "Source / Config · ~/Projects/browser/index.html",
+            ActionCategory::File,
+            &["html"],
+        ),
+        mk_item(
+            "folder_browser",
+            "browser",
+            "Folder · ~/Projects/browser",
+            ActionCategory::Folder,
+            &["folder"],
+        ),
+        mk_item(
+            "app_firefox",
+            "Firefox",
+            "Browse the World Wide Web",
+            ActionCategory::Application,
+            &["browser", "webbrowser", "firefox"],
+        ),
+        mk_item(
+            "app_banyux_browser",
+            "BANYUX Browser",
+            "Desktop web browser",
+            ActionCategory::Application,
+            &["banyux-browser", "browser"],
+        ),
+        mk_item(
+            "weak_desc_app",
+            "Markdown Viewer",
+            "Can export pages for viewing in a browser",
+            ActionCategory::Application,
+            &["markdown", "viewer"],
+        ),
+    ]);
+
+    let results = engine.search("browser", None, 10);
+    let ids: Vec<&str> = results.iter().map(|r| r.item.id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "app_banyux_browser",
+            "app_firefox",
+            "folder_browser",
+            "weak_desc_app",
+            "nested_file",
+        ]
+    );
+}

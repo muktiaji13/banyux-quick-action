@@ -4,11 +4,73 @@
 use crate::execution::desktop_exec::parse_desktop_exec;
 use crate::fs_safe::sanitize_text;
 use crate::model::{ActionCategory, ActionItem, ActionPayload, Availability, ConfirmationPolicy};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::fs;
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, Default)]
+pub struct PathExecutableIndex {
+    first: HashMap<String, PathBuf>,
+    overflow: HashMap<String, Vec<PathBuf>>,
+}
+
+impl PathExecutableIndex {
+    pub fn build(path_env: Option<&OsStr>) -> Self {
+        let mut idx = Self::default();
+        let effective_path = path_env
+            .map(OsStrExt::as_bytes)
+            .map(|b| OsStr::from_bytes(b).to_os_string())
+            .or_else(|| std::env::var_os("PATH"));
+        let Some(path_os) = effective_path else {
+            return idx;
+        };
+        for dir in std::env::split_paths(&path_os) {
+            let Ok(rd) = fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in rd.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.is_empty() {
+                    continue;
+                }
+                let p = entry.path();
+                if let std::collections::hash_map::Entry::Vacant(v) = idx.first.entry(name.clone())
+                {
+                    v.insert(p);
+                } else {
+                    idx.overflow.entry(name).or_default().push(p);
+                }
+            }
+        }
+        idx
+    }
+
+    pub fn resolve(&self, program: &str) -> Option<PathBuf> {
+        if program.is_empty() || program.contains('\0') {
+            return None;
+        }
+        let p = Path::new(program);
+        if p.components().count() > 1 || p.is_absolute() {
+            return is_executable_file(p).then(|| p.to_path_buf());
+        }
+        if let Some(cand) = self.first.get(program) {
+            if is_executable_file(cand) {
+                return Some(cand.clone());
+            }
+        }
+        if let Some(more) = self.overflow.get(program) {
+            for cand in more {
+                if is_executable_file(cand) {
+                    return Some(cand.clone());
+                }
+            }
+        }
+        None
+    }
+}
 
 pub fn default_xdg_application_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -47,6 +109,15 @@ pub fn discover_applications(
     current_desktop: Option<&str>,
     path_env: Option<&OsStr>,
 ) -> Vec<ActionItem> {
+    let path_index = PathExecutableIndex::build(path_env);
+    discover_applications_with_index(xdg_dirs, current_desktop, &path_index)
+}
+
+pub fn discover_applications_with_index(
+    xdg_dirs: &[PathBuf],
+    current_desktop: Option<&str>,
+    path_index: &PathExecutableIndex,
+) -> Vec<ActionItem> {
     let desktop_tokens: Vec<String> = current_desktop
         .unwrap_or_default()
         .split(':')
@@ -70,7 +141,9 @@ pub fn discover_applications(
             if !seen_desktop_ids.insert(desktop_id.clone()) {
                 continue;
             }
-            if let Some(item) = parse_desktop_entry(&desktop_id, &path, &desktop_tokens, path_env) {
+            if let Some(item) =
+                parse_desktop_entry(&desktop_id, &path, &desktop_tokens, path_index)
+            {
                 items.push(item);
             }
         }
@@ -115,7 +188,7 @@ fn parse_desktop_entry(
     desktop_id: &str,
     path: &Path,
     desktop_tokens: &[String],
-    path_env: Option<&OsStr>,
+    path_index: &PathExecutableIndex,
 ) -> Option<ActionItem> {
     let bytes = fs::read(path).ok()?;
     if bytes.len() > 262_144 {
@@ -189,7 +262,7 @@ fn parse_desktop_entry(
     }
 
     if let Some(try_exec) = fields.get("TryExec").filter(|s| !s.is_empty()) {
-        resolve_executable_in_path(try_exec, path_env)?;
+        path_index.resolve(try_exec)?;
     }
 
     let name = sanitize_text(fields.get("Name")?);
@@ -208,7 +281,7 @@ fn parse_desktop_entry(
         .filter(|s| !s.is_empty());
 
     let (program, args) = parse_desktop_exec(exec_raw, &name, icon.as_deref(), path).ok()?;
-    resolve_executable_in_path(&program, path_env)?;
+    path_index.resolve(&program)?;
 
     let comment = fields
         .get("Comment")
@@ -232,6 +305,42 @@ fn parse_desktop_entry(
             if !cleaned.is_empty() {
                 keywords.push(cleaned);
             }
+        }
+    }
+    if let Some(cats_raw) = fields.get("Categories") {
+        for cat in cats_raw.split(';') {
+            let cleaned = sanitize_text(cat);
+            if cleaned.is_empty() {
+                continue;
+            }
+            let lc = cleaned.to_ascii_lowercase();
+            match lc.as_str() {
+                "webbrowser" => {
+                    for alias in ["browser", "web browser", "internet"] {
+                        keywords.push(alias.to_string());
+                    }
+                }
+                "filemanager" => {
+                    for alias in ["file manager", "files", "folders"] {
+                        keywords.push(alias.to_string());
+                    }
+                }
+                "terminalemulator" => {
+                    for alias in ["terminal", "shell", "console"] {
+                        keywords.push(alias.to_string());
+                    }
+                }
+                "texteditor" => {
+                    keywords.push("editor".to_string());
+                }
+                "audiovideo" => {
+                    for alias in ["media", "audio", "video"] {
+                        keywords.push(alias.to_string());
+                    }
+                }
+                _ => {}
+            }
+            keywords.push(lc);
         }
     }
 
@@ -289,8 +398,6 @@ pub fn resolve_executable_in_path(program: &str, path_env: Option<&OsStr>) -> Op
     }
     None
 }
-
-use std::os::unix::ffi::OsStrExt;
 
 fn is_executable_file(path: &Path) -> bool {
     let Ok(meta) = fs::metadata(path) else {

@@ -426,7 +426,8 @@ impl LauncherWindow {
         let raw_q = self.search_entry.text().to_string();
         let (visible, favs, total_count) = {
             let st = self.state.borrow();
-            let scored = st.engine.search(&raw_q, st.active_category, 40);
+            let row_limit = if raw_q.trim().is_empty() { 16 } else { 24 };
+            let scored = st.engine.search(&raw_q, st.active_category, row_limit);
             let items: Vec<ActionItem> = scored.into_iter().map(|s| s.item).collect();
             (items, st.engine.favorites().clone(), st.engine.item_count())
         };

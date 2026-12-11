@@ -8,13 +8,16 @@ use crate::execution::mukutistsh_runner::{
 };
 use crate::execution::process_runner::{spawn_cancellable_workflow_verified, WorkflowCancelToken};
 use crate::execution::Dispatcher;
+use crate::fs_safe::{read_regular_file_nofollow, write_regular_file_atomic};
 use crate::history::{load_history, record_execution};
-use crate::integration::desktop_env::probe_live_session;
+use crate::integration::desktop_env::{probe_live_session, probe_live_session_with_index};
 use crate::integration::shortcuts::{
     register_gnome_shortcut, render_manual_shortcut_guide, ShortcutStatus,
 };
-use crate::model::{ActionPayload, ExecutionOutcome};
-use crate::providers::applications::{default_xdg_application_dirs, discover_applications};
+use crate::model::{ActionItem, ActionPayload, ExecutionOutcome};
+use crate::providers::applications::{
+    default_xdg_application_dirs, discover_applications_with_index, PathExecutableIndex,
+};
 use crate::providers::custom_actions::build_custom_actions;
 use crate::providers::files::scan_user_files_and_folders;
 use crate::providers::quick_settings::build_quick_settings_actions;
@@ -359,7 +362,7 @@ fn run_doctor() -> i32 {
     let probe = probe_live_session();
     let paths = QaPaths::live_default();
     let cfg = load_config(&paths).unwrap_or_default();
-    println!("{APP_NAME} — Environment & Integration Doctor");
+    println!("{APP_NAME} - Environment & Integration Doctor");
     println!("  Desktop Environment : {}", probe.desktop.label());
     println!("  Session Protocol    : {}", probe.protocol.label());
     println!("  Config Directory    : {}", paths.config_dir.display());
@@ -392,6 +395,9 @@ fn run_doctor() -> i32 {
 }
 
 fn run_gtk_application() -> i32 {
+    if std::env::var_os("GSK_RENDERER").is_none() {
+        std::env::set_var("GSK_RENDERER", "cairo");
+    }
     let app = gtk4::Application::builder()
         .application_id(APP_ID)
         .flags(ApplicationFlags::HANDLES_COMMAND_LINE)
@@ -451,7 +457,10 @@ fn run_gtk_application() -> i32 {
             }
         }
 
-        let launcher = LauncherWindow::new_for_app(app, Vec::new());
+        let cached_items = load_items_cache(&paths, &cfg);
+        let had_cache = !cached_items.is_empty();
+
+        let launcher = LauncherWindow::new_for_app(app, cached_items);
         launcher.set_light_theme(cfg.theme == ThemePreference::Light);
         launcher.set_favorites(merged_favs);
         launcher.set_recents(hist.to_boost_map());
@@ -626,7 +635,7 @@ fn run_gtk_application() -> i32 {
         if let Some(q) = init_q {
             launcher.set_query(&q);
         }
-        spawn_background_provider_load(&launcher, paths, cfg);
+        spawn_background_provider_load(&launcher, paths, cfg, had_cache);
         let slot_cleanup = Rc::clone(&launcher_slot);
         let cancel_slot_close = Arc::clone(&active_cancel_token);
         launcher.window().connect_close_request(move |_| {
@@ -655,15 +664,45 @@ fn run_gtk_application() -> i32 {
     }
 }
 
+const ITEMS_CACHE_FILE: &str = "items_v1.json";
+
+fn load_items_cache(paths: &QaPaths, cfg: &AppConfig) -> Vec<ActionItem> {
+    let Ok(Some((raw, _mode))) =
+        read_regular_file_nofollow(&paths.cache_dir, ITEMS_CACHE_FILE, 4 * 1024 * 1024)
+    else {
+        return Vec::new();
+    };
+    let Ok(mut items) = serde_json::from_slice::<Vec<ActionItem>>(&raw) else {
+        return Vec::new();
+    };
+    items.retain(|i| cfg.enabled_categories.contains(&i.category));
+    items
+}
+
+fn save_items_cache(paths: &QaPaths, items: &[ActionItem]) {
+    let Ok(bytes) = serde_json::to_vec(items) else {
+        return;
+    };
+    if bytes.len() <= 4 * 1024 * 1024 {
+        let _ = write_regular_file_atomic(&paths.cache_dir, ITEMS_CACHE_FILE, &bytes, 0o600, 0o700);
+    }
+}
+
 pub fn collect_base_items(paths: &QaPaths, cfg: &AppConfig) -> Vec<crate::model::ActionItem> {
-    let probe = probe_live_session();
+    let path_os = std::env::var_os("PATH");
+    let path_index = PathExecutableIndex::build(path_os.as_deref());
+    let probe = probe_live_session_with_index(&path_index);
     let mut all = build_system_actions(&probe);
     all.extend(build_quick_settings_actions(&probe));
     all.extend(build_custom_actions(&cfg.custom_actions, None));
     all.extend(discover_approved_workflows(paths, cfg, None));
     let dirs = default_xdg_application_dirs();
     let cur_desktop = std::env::var("XDG_CURRENT_DESKTOP").ok();
-    all.extend(discover_applications(&dirs, cur_desktop.as_deref(), None));
+    all.extend(discover_applications_with_index(
+        &dirs,
+        cur_desktop.as_deref(),
+        &path_index,
+    ));
     all.retain(|item| cfg.enabled_categories.contains(&item.category));
     all
 }
@@ -708,7 +747,7 @@ fn run_headless_search(query: &str, json: bool) -> i32 {
         } else {
             for r in &results {
                 println!(
-                    "[{}] {} — {}",
+                    "[{}] {} - {}",
                     r.item.category.badge_label(),
                     r.item.title,
                     r.item.description
@@ -723,23 +762,30 @@ thread_local! {
     static MAIN_LAUNCHER_SLOT: RefCell<Option<LauncherWindow>> = const { RefCell::new(None) };
 }
 
-fn spawn_background_provider_load(launcher: &LauncherWindow, paths: QaPaths, cfg: AppConfig) {
+fn spawn_background_provider_load(
+    launcher: &LauncherWindow,
+    paths: QaPaths,
+    cfg: AppConfig,
+    had_cache: bool,
+) {
     MAIN_LAUNCHER_SLOT.with(|slot| {
         *slot.borrow_mut() = Some(launcher.clone());
     });
 
     std::thread::spawn(move || {
-        // Wave 1: instant system, quick-settings, custom actions, workflows, and desktop applications
         let base_items = collect_base_items(&paths, &cfg);
-        gtk4::glib::MainContext::default().invoke(move || {
-            MAIN_LAUNCHER_SLOT.with(|slot| {
-                if let Some(ui) = slot.borrow().as_ref() {
-                    ui.append_items_dedup(base_items);
-                }
+        if !had_cache {
+            let base_ui = base_items.clone();
+            gtk4::glib::MainContext::default().invoke(move || {
+                MAIN_LAUNCHER_SLOT.with(|slot| {
+                    if let Some(ui) = slot.borrow().as_ref() {
+                        ui.append_items_dedup(base_ui);
+                    }
+                });
             });
-        });
+        }
 
-        // Wave 2: bounded user file & folder scan off-thread
+        let mut all_fresh = base_items;
         if cfg.enabled_categories.iter().any(|c| {
             matches!(
                 c,
@@ -748,15 +794,29 @@ fn spawn_background_provider_load(launcher: &LauncherWindow, paths: QaPaths, cfg
         }) {
             let mut file_items = scan_user_files_and_folders(&cfg.file_search, None);
             file_items.retain(|i| cfg.enabled_categories.contains(&i.category));
-            if !file_items.is_empty() {
+            if !had_cache && !file_items.is_empty() {
+                let files_ui = file_items.clone();
                 gtk4::glib::MainContext::default().invoke(move || {
                     MAIN_LAUNCHER_SLOT.with(|slot| {
                         if let Some(ui) = slot.borrow().as_ref() {
-                            ui.append_items_dedup(file_items);
+                            ui.append_items_dedup(files_ui);
                         }
                     });
                 });
             }
+            all_fresh.extend(file_items);
+        }
+
+        save_items_cache(&paths, &all_fresh);
+
+        if had_cache {
+            gtk4::glib::MainContext::default().invoke(move || {
+                MAIN_LAUNCHER_SLOT.with(|slot| {
+                    if let Some(ui) = slot.borrow().as_ref() {
+                        ui.set_items(all_fresh);
+                    }
+                });
+            });
         }
     });
 }

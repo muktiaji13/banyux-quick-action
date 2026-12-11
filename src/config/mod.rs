@@ -15,6 +15,7 @@ pub const CONFIG_SCHEMA_VERSION: u32 = 1;
 pub struct QaPaths {
     pub config_dir: PathBuf,
     pub data_dir: PathBuf,
+    pub cache_dir: PathBuf,
     pub builtin_workflows_dir: PathBuf,
     pub precompiled_dir: Option<PathBuf>,
 }
@@ -37,6 +38,13 @@ impl QaPaths {
             .unwrap_or_else(|| home.join(".local/share"))
             .join("banyux/quick-action");
 
+        let cache_dir = std::env::var_os("XDG_CACHE_HOME")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or_else(|| home.join(".cache"))
+            .join("banyux/quick-action");
+
         let builtin_workflows_dir = [
             PathBuf::from("/usr/share/banyux-quick-action/workflows"),
             home.join(".local/share/banyux-quick-action/workflows"),
@@ -57,6 +65,7 @@ impl QaPaths {
         Self {
             config_dir,
             data_dir,
+            cache_dir,
             builtin_workflows_dir,
             precompiled_dir,
         }
@@ -66,6 +75,7 @@ impl QaPaths {
         Self {
             config_dir: root.join("config/banyux/quick-action"),
             data_dir: root.join("data/banyux/quick-action"),
+            cache_dir: root.join("cache/banyux/quick-action"),
             builtin_workflows_dir: root.join("share/banyux-quick-action/workflows"),
             precompiled_dir: Some(root.join("lib/banyux-quick-action/precompiled")),
         }

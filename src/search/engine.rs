@@ -62,7 +62,8 @@ impl SearchEngine {
         let parsed = parse_query(raw_query);
         let effective_cat = parsed.category_prefix.or(category_override);
 
-        let mut hits: Vec<(usize, MatchTier, u32)> = Vec::with_capacity(64);
+        let use_semantic_groups = !parsed.tokens.is_empty() && effective_cat.is_none();
+        let mut hits: Vec<(usize, u8, MatchTier, u32)> = Vec::with_capacity(64);
         for (idx, entry) in self.entries.iter().enumerate() {
             if effective_cat.is_some_and(|c| entry.item.category != c) {
                 continue;
@@ -70,13 +71,19 @@ impl SearchEngine {
             if let Some((tier, score)) =
                 score_precomputed(entry, &parsed, &self.favorites, &self.recents)
             {
-                hits.push((idx, tier, score));
+                let group = if use_semantic_groups {
+                    semantic_group(&entry.item, tier)
+                } else {
+                    0
+                };
+                hits.push((idx, group, tier, score));
             }
         }
 
         hits.sort_by(|a, b| {
             b.1.cmp(&a.1)
                 .then_with(|| b.2.cmp(&a.2))
+                .then_with(|| b.3.cmp(&a.3))
                 .then_with(|| {
                     self.entries[a.0]
                         .item
@@ -88,11 +95,31 @@ impl SearchEngine {
 
         hits.truncate(limit);
         hits.into_iter()
-            .map(|(idx, tier, score)| ScoredItem {
+            .map(|(idx, _, tier, score)| ScoredItem {
                 item: self.entries[idx].item.clone(),
                 tier,
                 score,
             })
             .collect()
+    }
+}
+
+fn semantic_group(item: &ActionItem, tier: MatchTier) -> u8 {
+    match item.category {
+        ActionCategory::Folder => 3,
+        ActionCategory::File => {
+            if tier >= MatchTier::KeywordMatch {
+                2
+            } else {
+                1
+            }
+        }
+        _ => {
+            if tier >= MatchTier::KeywordMatch {
+                4
+            } else {
+                2
+            }
+        }
     }
 }
