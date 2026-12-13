@@ -15,9 +15,65 @@ use mukutistsh::script::parser::parse_script;
 use mukutistsh::script::validator::validate_script;
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+pub fn ensure_owned_runtime_dir(dir: &Path, expected_uid: u32) -> Result<PathBuf, QaError> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) => {
+            if meta.file_type().is_symlink() || !meta.is_dir() {
+                return Err(QaError::SafetyViolation(format!(
+                    "Refusing unsafe runtime directory (symlink or non-dir): {}",
+                    sanitize_text(&dir.display().to_string())
+                )));
+            }
+            if meta.uid() != expected_uid {
+                return Err(QaError::SafetyViolation(format!(
+                    "Refusing runtime directory owned by uid {} (expected {})",
+                    meta.uid(),
+                    expected_uid
+                )));
+            }
+            if (meta.permissions().mode() & 0o777) != 0o700 {
+                fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                    .map_err(|e| QaError::Io(format!("Failed securing runtime dir: {e}")))?;
+            }
+            Ok(dir.to_path_buf())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if let Some(parent) = dir.parent() {
+                if !parent.as_os_str().is_empty() && !parent.exists() {
+                    fs::DirBuilder::new()
+                        .mode(0o700)
+                        .recursive(true)
+                        .create(parent)
+                        .map_err(|err| {
+                            QaError::Io(format!("Failed creating runtime parent dir: {err}"))
+                        })?;
+                }
+            }
+            match fs::DirBuilder::new().mode(0o700).create(dir) {
+                Ok(()) => {}
+                Err(ce) if ce.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(ce) => {
+                    return Err(QaError::Io(format!("Failed creating runtime dir: {ce}")));
+                }
+            }
+            let meta = fs::symlink_metadata(dir)
+                .map_err(|err| QaError::Io(format!("Failed inspecting runtime dir: {err}")))?;
+            if meta.file_type().is_symlink() || !meta.is_dir() || meta.uid() != expected_uid {
+                return Err(QaError::SafetyViolation(
+                    "Runtime directory failed ownership verification".to_string(),
+                ));
+            }
+            fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
+                .map_err(|err| QaError::Io(format!("Failed setting 0700 on runtime dir: {err}")))?;
+            Ok(dir.to_path_buf())
+        }
+        Err(e) => Err(QaError::Io(format!("Failed inspecting runtime dir: {e}"))),
+    }
+}
 
 pub fn execute_workflow_direct(
     workflow_id: &str,
@@ -87,16 +143,14 @@ pub fn execute_workflow_direct_verified(
     let _ = validate_script(&blocks)
         .map_err(|e| QaError::Validation(format!("Failed validating .mkti workflow: {e}")))?;
 
-    let effective_data_dir: PathBuf = if fs::create_dir_all(data_dir).is_ok() && data_dir.is_dir() {
+    let euid = unsafe { libc::geteuid() };
+    let effective_data_dir: PathBuf = if ensure_owned_runtime_dir(data_dir, euid).is_ok() {
         data_dir.to_path_buf()
     } else {
-        let euid = unsafe { libc::geteuid() };
         let fallback = std::env::temp_dir().join(format!("banyux-qa-runtime-{euid}"));
-        let _ = fs::create_dir_all(&fallback);
-        fallback
+        ensure_owned_runtime_dir(&fallback, euid)?
     };
-    let cache_dir = effective_data_dir.join("mukti_cache");
-    let _ = fs::create_dir_all(&cache_dir);
+    let cache_dir = ensure_owned_runtime_dir(&effective_data_dir.join("mukti_cache"), euid)?;
     let sqlite_db = effective_data_dir.join("workflow_audit.db");
 
     let mut precompiled_binaries: HashMap<usize, PathBuf> = HashMap::new();

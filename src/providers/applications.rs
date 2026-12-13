@@ -141,8 +141,7 @@ pub fn discover_applications_with_index(
             if !seen_desktop_ids.insert(desktop_id.clone()) {
                 continue;
             }
-            if let Some(item) =
-                parse_desktop_entry(&desktop_id, &path, &desktop_tokens, path_index)
+            if let Some(item) = parse_desktop_entry(&desktop_id, &path, &desktop_tokens, path_index)
             {
                 items.push(item);
             }

@@ -33,6 +33,7 @@ info() {
 }
 
 PREFIX=""
+DESTDIR=""
 USER_MODE=0
 FORCE_BUILD=0
 SKIP_DEP_CHECK=0
@@ -52,6 +53,15 @@ while [[ $# -gt 0 ]]; do
             ;;
         --prefix=*)
             PREFIX="${1#*=}"
+            shift
+            ;;
+        --destdir)
+            [[ $# -ge 2 ]] || die "--destdir requires a directory argument."
+            DESTDIR="$2"
+            shift 2
+            ;;
+        --destdir=*)
+            DESTDIR="${1#*=}"
             shift
             ;;
         --binary)
@@ -81,7 +91,8 @@ Usage: ./scripts/install.sh [OPTIONS]
 
 Options:
   --user               Install under ~/.local (no sudo needed)
-  --prefix <DIR>       Install under explicit prefix (default: /usr when root)
+  --prefix <DIR>       Runtime/install prefix (default: /usr when root)
+  --destdir <DIR>      Stage files under <DIR>/<PREFIX> without baking <DIR> into .desktop
   --binary <PATH>      Use a specific prebuilt banyux-quick-action binary
   --build              Force 'cargo build --release --locked' before installing
   --skip-dep-check     Skip runtime shared-library verification (staging only)
@@ -122,6 +133,22 @@ case "/${PREFIX}/" in
 esac
 if [[ "${PREFIX}" == *$'\n'* || "${PREFIX}" == *$'\r'* || "${PREFIX}" == *'"'* || "${PREFIX}" == *'\'* || "${PREFIX}" == *'$'* || "${PREFIX}" == *'`'* ]]; then
     die "Refusing prefix '${PREFIX}' containing unsafe metacharacters."
+fi
+
+if [[ -n "${DESTDIR}" ]]; then
+    [[ "${DESTDIR}" == /* ]] || die "Staging --destdir '${DESTDIR}' must be an absolute path."
+    while [[ "${DESTDIR}" != "/" && "${DESTDIR}" == */ ]]; do
+        DESTDIR="${DESTDIR%/}"
+    done
+    [[ -n "${DESTDIR}" && "${DESTDIR}" != "/" ]] || die "Refusing bare '/' as --destdir."
+    case "/${DESTDIR}/" in
+        *"/../"*|*"/./"*)
+            die "Refusing --destdir '${DESTDIR}' containing '.' or '..' segments."
+            ;;
+    esac
+    if [[ "${DESTDIR}" == *$'\n'* || "${DESTDIR}" == *$'\r'* || "${DESTDIR}" == *'"'* || "${DESTDIR}" == *'\'* || "${DESTDIR}" == *'$'* || "${DESTDIR}" == *'`'* ]]; then
+        die "Refusing --destdir '${DESTDIR}' containing unsafe metacharacters."
+    fi
 fi
 
 DESKTOP_SRC="${REPO_ROOT}/resources/desktop/${APP_ID}.desktop"
@@ -181,11 +208,12 @@ install_atomic() {
     mv -f "${tmp_dst}" "${dst}"
 }
 
-BIN_DIR="${PREFIX}/bin"
-APP_DIR="${PREFIX}/share/applications"
-ICON_BASE="${PREFIX}/share/icons/hicolor"
-WF_DST_DIR="${PREFIX}/share/banyux-quick-action/workflows"
-PRECOMP_DST_DIR="${PREFIX}/lib/banyux-quick-action/precompiled"
+STAGE_PREFIX="${DESTDIR}${PREFIX}"
+BIN_DIR="${STAGE_PREFIX}/bin"
+APP_DIR="${STAGE_PREFIX}/share/applications"
+ICON_BASE="${STAGE_PREFIX}/share/icons/hicolor"
+WF_DST_DIR="${STAGE_PREFIX}/share/banyux-quick-action/workflows"
+PRECOMP_DST_DIR="${STAGE_PREFIX}/lib/banyux-quick-action/precompiled"
 
 info "Installing binary to ${BIN_DIR}/${BIN_NAME}..."
 install_atomic 0755 "${BINARY_SRC}" "${BIN_DIR}/${BIN_NAME}"
@@ -216,7 +244,7 @@ if [[ -d "${WF_SRC_DIR}" ]]; then
     fi
 fi
 
-INSTALLED_BIN_PATH="${BIN_DIR}/${BIN_NAME}"
+INSTALLED_BIN_PATH="${PREFIX}/bin/${BIN_NAME}"
 DESKTOP_DST="${APP_DIR}/${APP_ID}.desktop"
 mkdir -p "${APP_DIR}"
 [[ ! -L "${DESKTOP_DST}" ]] || die "Refusing symlinked desktop file '${DESKTOP_DST}'."

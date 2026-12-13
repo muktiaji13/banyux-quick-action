@@ -193,3 +193,28 @@ fn important_5_and_6_terminal_desktop_app_wrapping_and_json_escaping_in_ecosyste
 
     let _ = fs::remove_dir_all(&tmp);
 }
+
+#[test]
+fn runtime_dir_rejects_symlinks_and_enforces_0700() {
+    use banyux_quick_action::execution::mukutistsh_runner::ensure_owned_runtime_dir;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    let euid = unsafe { libc::geteuid() };
+    let dir = std::env::temp_dir().join(format!("banyux_qa_runtime_test_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let target = dir.join("target");
+    fs::create_dir_all(&target).expect("mkdir target");
+    let link = dir.join("link_runtime");
+    symlink(&target, &link).expect("symlink");
+
+    assert!(
+        ensure_owned_runtime_dir(&link, euid).is_err(),
+        "must reject symlinked runtime directory"
+    );
+
+    let clean = dir.join("clean_runtime");
+    let ok_path = ensure_owned_runtime_dir(&clean, euid).expect("create owned dir");
+    let mode = fs::symlink_metadata(&ok_path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o700);
+    let _ = fs::remove_dir_all(&dir);
+}
