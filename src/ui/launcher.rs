@@ -118,7 +118,14 @@ impl LauncherWindow {
             cat_bar.append(&btn);
             category_buttons.push((Some(cat), btn));
         }
-        outer.append(&cat_bar);
+        let cat_scroll = gtk4::ScrolledWindow::builder()
+            .hscrollbar_policy(gtk4::PolicyType::Automatic)
+            .vscrollbar_policy(gtk4::PolicyType::Never)
+            .propagate_natural_width(false)
+            .hexpand(true)
+            .child(&cat_bar)
+            .build();
+        outer.append(&cat_scroll);
 
         // Confirmation banner (hidden by default)
         let confirm_banner = ConfirmBanner::new();
@@ -132,6 +139,7 @@ impl LauncherWindow {
         let results_scroll = gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Never)
             .vscrollbar_policy(gtk4::PolicyType::Automatic)
+            .propagate_natural_width(false)
             .vexpand(true)
             .min_content_height(240)
             .child(&list_box)
@@ -166,6 +174,7 @@ impl LauncherWindow {
         stat_label.add_css_class("qa-footer-stat");
         stat_label.set_halign(gtk4::Align::Start);
         stat_label.set_hexpand(true);
+        stat_label.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         let hints_label = gtk4::Label::new(Some(
             "↑↓ Navigate  ·  ↵ Run  ·  Tab Category  ·  Ctrl+D Pin  ·  Esc Close",
         ));

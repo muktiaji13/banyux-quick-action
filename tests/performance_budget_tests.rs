@@ -140,7 +140,7 @@ fn documentation_and_release_deb_tarball_packaging_are_complete_and_verified() {
         "docs/installation.md",
         "packaging/debian/copyright",
         "packaging/release/INSTALL.md",
-        "packaging/release/RELEASE_NOTES_v0.1.2.md",
+        "packaging/release/RELEASE_NOTES_v0.1.3.md",
         ".github/workflows/release.yml",
         "scripts/build-deb.sh",
         "scripts/build-release-assets.sh",

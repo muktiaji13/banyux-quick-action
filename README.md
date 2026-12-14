@@ -1,6 +1,6 @@
 # BANYUX Quick Action (`org.banyux.QuickAction`)
 
-Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Command Palette (`v0.1.2`) for **BANYUX OS**, **Ubuntu/Debian**, **Arch Linux**, and standard Linux desktops, with an embedded **MukutistSh (`mukutistsh` / `.mkti`)** polyglot workflow engine and precompiled OS workflows.
+Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Command Palette (`v0.1.3`) for **BANYUX OS**, **Ubuntu/Debian**, **Arch Linux**, and standard Linux desktops, with an embedded **MukutistSh (`mukutistsh` / `.mkti`)** polyglot workflow engine and precompiled OS workflows.
 
 ---
 
@@ -33,7 +33,7 @@ Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Com
 # 📦 TUTORIAL INSTALL & SETUP SHORTCUT
 
 Download file release dari halaman **[GitHub Releases](https://github.com/muktiaji13/banyux-quick-action/releases/latest)**:
-- **`banyux-quick-action_0.1.2_amd64.deb`** -> Ubuntu / BANYUX OS / Debian / Mint
+- **`banyux-quick-action_0.1.3_amd64.deb`** -> Ubuntu / BANYUX OS / Debian / Mint
 - **`install.sh`** atau **`banyux-quick-action-linux-amd64.tar.gz`** -> Arch Linux / Fedora / semua distro `x86_64`
 
 ### 1. Cara Install
@@ -41,7 +41,7 @@ Download file release dari halaman **[GitHub Releases](https://github.com/muktia
 - **Cara A: Pakai File `.deb` (Ubuntu / BANYUX OS / Debian / Mint, Direkomendasikan)**
   ```bash
   sudo apt update
-  sudo apt install -y ./banyux-quick-action_0.1.2_amd64.deb
+  sudo apt install -y ./banyux-quick-action_0.1.3_amd64.deb
   ```
 
 - **Cara B: Pakai Script `install.sh` Otomatis (Arch Linux / Ubuntu / Semua Distro)**
@@ -54,7 +54,7 @@ Download file release dari halaman **[GitHub Releases](https://github.com/muktia
 - **Cara C: Pakai Bundle `.tar.gz` Portable (System-wide `/usr` atau Tanpa Root `~/.local`)**
   ```bash
   tar -xzf banyux-quick-action-linux-amd64.tar.gz
-  cd banyux-quick-action-0.1.2-linux-amd64
+  cd banyux-quick-action-0.1.3-linux-amd64
   sudo ./install.sh          # Install ke /usr
   # atau tanpa sudo:
   ./install.sh --user        # Install ke ~/.local

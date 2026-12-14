@@ -1,6 +1,6 @@
 [package]
 name = "banyux-quick-action"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 description = "Native GTK4 desktop action launcher and command palette for BANYUX OS"
 homepage = "https://mukutist.my.id"

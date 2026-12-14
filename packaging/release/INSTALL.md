@@ -1,6 +1,6 @@
-# BANYUX Quick Action v0.1.2: End-User Installation Guide
+# BANYUX Quick Action v0.1.3: End-User Installation Guide
 
-Install prebuilt **BANYUX Quick Action** (`org.banyux.QuickAction` v0.1.2) on `x86_64` (`amd64`) Linux desktops, with no Rust, C/C++, or Go compilers required.
+Install prebuilt **BANYUX Quick Action** (`org.banyux.QuickAction` v0.1.3) on `x86_64` (`amd64`) Linux desktops, with no Rust, C/C++, or Go compilers required.
 
 > **Important:** Always run `banyux-quick-action` as your normal desktop user (never as `root`).
 
@@ -21,7 +21,7 @@ sha256sum -c --ignore-missing SHA256SUMS
 ### Option A: Ubuntu 24.04 LTS / BANYUX OS / Debian 13+ / Mint 22+ (`.deb`)
 ```bash
 sudo apt update
-sudo apt install -y ./banyux-quick-action_0.1.2_amd64.deb
+sudo apt install -y ./banyux-quick-action_0.1.3_amd64.deb
 ```
 
 ### Option B: Standalone `install.sh` (Ubuntu, Arch Linux, Fedora, etc.)
@@ -33,7 +33,7 @@ sudo ./install.sh
 ### Option C: Portable Linux Tarball (`.tar.gz` for Arch, Fedora, openSUSE, or `~/.local`)
 ```bash
 tar -xzf banyux-quick-action-linux-amd64.tar.gz
-cd banyux-quick-action-0.1.2-linux-amd64
+cd banyux-quick-action-0.1.3-linux-amd64
 
 sudo ./install.sh          # System-wide (/usr)
 # OR:

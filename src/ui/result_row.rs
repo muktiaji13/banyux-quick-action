@@ -34,7 +34,7 @@ pub fn build_result_row(item: &ActionItem, is_favorite: bool) -> gtk4::ListBoxRo
 
     let desc_text = match &item.availability {
         Availability::Available => item.description.clone(),
-        Availability::Unavailable { reason } => format!("{} — ({reason})", item.description),
+        Availability::Unavailable { reason } => format!("{} - ({reason})", item.description),
     };
     if !desc_text.is_empty() {
         let desc_lbl = gtk4::Label::new(Some(&desc_text));

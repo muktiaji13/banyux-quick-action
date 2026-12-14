@@ -25,6 +25,7 @@ impl ConfirmBanner {
         title_lbl.add_css_class("qa-confirm-title");
         title_lbl.set_xalign(0.0);
         title_lbl.set_halign(gtk4::Align::Start);
+        title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         root.append(&title_lbl);
 
         let warning_lbl = gtk4::Label::new(None);
@@ -32,6 +33,7 @@ impl ConfirmBanner {
         warning_lbl.set_xalign(0.0);
         warning_lbl.set_halign(gtk4::Align::Start);
         warning_lbl.set_wrap(true);
+        warning_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
         root.append(&warning_lbl);
 
         let btn_row = gtk4::Box::new(gtk4::Orientation::Horizontal, 8);

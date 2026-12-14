@@ -26,6 +26,7 @@ impl FeedbackDrawer {
         status_lbl.set_xalign(0.0);
         status_lbl.set_halign(gtk4::Align::Start);
         status_lbl.set_hexpand(true);
+        status_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
         top_row.append(&status_lbl);
 
         let cancel_btn = gtk4::Button::with_label("Cancel");
@@ -51,6 +52,7 @@ impl FeedbackDrawer {
         output_lbl.set_valign(gtk4::Align::Start);
         output_lbl.set_selectable(true);
         output_lbl.set_wrap(true);
+        output_lbl.set_wrap_mode(gtk4::pango::WrapMode::WordChar);
 
         let output_scroll = gtk4::ScrolledWindow::builder()
             .hscrollbar_policy(gtk4::PolicyType::Automatic)
