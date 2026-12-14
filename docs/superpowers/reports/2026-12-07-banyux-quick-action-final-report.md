@@ -1,4 +1,4 @@
-# BANYUX Quick Action — Milestones 0–8 Engineering, Security & Performance Report
+# BANYUX Quick Action: Milestones 0-8 Engineering, Security & Performance Report
 
 - **Project:** BANYUX Quick Action (`banyux-quick-action`, `org.banyux.QuickAction`)
 - **Repository:** `/home/mukti/Projects/SO/banyux-quick-action`

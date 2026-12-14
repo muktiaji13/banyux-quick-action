@@ -1,24 +1,24 @@
 # BANYUX Quick Action (`org.banyux.QuickAction`)
 
-Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Command Palette (`v0.1.1`) for **BANYUX OS**, **Ubuntu/Debian**, **Arch Linux**, and standard Linux desktops—featuring an embedded **MukutistSh (`mukutistsh` / `.mkti`)** polyglot workflow engine with precompiled OS workflows.
+Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Command Palette (`v0.1.1`) for **BANYUX OS**, **Ubuntu/Debian**, **Arch Linux**, and standard Linux desktops, with an embedded **MukutistSh (`mukutistsh` / `.mkti`)** polyglot workflow engine and precompiled OS workflows.
 
 ---
 
-# ⚠️ REQUIREMENTS (WAJIB ADA SEBELUM PASANG!)
+# ⚠️ REQUIREMENTS (WAJIB ADA SEBELUM INSTALL!)
 
 > [!IMPORTANT]
 > **PASTIKAN PAKET & RUNTIME WAJIB DI BAWAH INI SUDAH TERPASANG DI LINUX KAMU:**
 
 | No | Komponen / Aplikasi | Status | Keterangan & Fungsi |
 | :-: | :--- | :---: | :--- |
-| **1** | **GTK 4 Runtime (`libgtk-4-1 >= 4.10` & `librsvg2-common`)** | **WAJIB** | Library grafis utama jendela Command Palette (`x86_64`, berjalan di X11 maupun Wayland). |
+| **1** | **GTK 4 Runtime (`libgtk-4-1 >= 4.10` & `librsvg2-common`)** | **WAJIB** | Library grafis utama window Command Palette (`x86_64`, berjalan di X11 maupun Wayland). |
 | **2** | **Python 3 (`python3`) & SQLite 3 (`sqlite3`)** | **WAJIB** *(untuk Workflow `.mkti`)* | Dipakai oleh blok `@python` & `@sql` pada workflow diagnostik bawaan *(blok `@c`, `@cpp`, `@go`, `@rust` sudah **precompiled** ke native ELF jadi **TIDAK butuh** compiler `gcc`/`go`/`rustc`!)*. |
 | **3** | **`xdg-utils` (`xdg-open`)** | **Disarankan** | Untuk membuka file, folder, dan URL langsung dari hasil pencarian. |
-| **4** | **`power-profiles-daemon` (`powerprofilesctl`) & `banyux-control-center`** | **Opsional** | Untuk mengganti mode daya (*Balanced / Power Saver / Performance*) & membuka **BANYUX Control Center** langsung dari palet aksi. |
+| **4** | **`power-profiles-daemon` (`powerprofilesctl`) & `banyux-control-center`** | **Opsional** | Untuk mengganti power mode (*Balanced / Power Saver / Performance*) & membuka **BANYUX Control Center** langsung dari launcher. |
 
-### Perintah Pasang Paket Wajib per Distro:
+### Perintah Install Paket Wajib per Distro:
 
-- **Ubuntu 24.04 / BANYUX OS / Debian / Linux Mint** *(otomatis ditarik jika pasang lewat `.deb`!)*:
+- **Ubuntu 24.04 / BANYUX OS / Debian / Linux Mint** *(otomatis ikut terpasang saat install lewat `.deb`)*:
   ```bash
   sudo apt update
   sudo apt install -y libgtk-4-1 librsvg2-common python3 sqlite3 xdg-utils
@@ -30,15 +30,15 @@ Lightweight, keyboard-first native **Rust + GTK4** Desktop Action Launcher & Com
 
 ---
 
-# 📦 TUTORIAL PASANG & SETUP SHORTCUT
+# 📦 TUTORIAL INSTALL & SETUP SHORTCUT
 
-Unduh file rilis dari halaman **[GitHub Releases](https://github.com/muktiaji13/banyux-quick-action/releases/latest)**:
+Download file release dari halaman **[GitHub Releases](https://github.com/muktiaji13/banyux-quick-action/releases/latest)**:
 - **`banyux-quick-action_0.1.1_amd64.deb`** -> Ubuntu / BANYUX OS / Debian / Mint
 - **`install.sh`** atau **`banyux-quick-action-linux-amd64.tar.gz`** -> Arch Linux / Fedora / semua distro `x86_64`
 
-### 1. Cara Pasang
+### 1. Cara Install
 
-- **Cara A: Pakai File `.deb` (Ubuntu / BANYUX OS / Debian / Mint — Direkomendasikan)**
+- **Cara A: Pakai File `.deb` (Ubuntu / BANYUX OS / Debian / Mint, Direkomendasikan)**
   ```bash
   sudo apt update
   sudo apt install -y ./banyux-quick-action_0.1.1_amd64.deb
@@ -55,9 +55,9 @@ Unduh file rilis dari halaman **[GitHub Releases](https://github.com/muktiaji13/
   ```bash
   tar -xzf banyux-quick-action-linux-amd64.tar.gz
   cd banyux-quick-action-0.1.1-linux-amd64
-  sudo ./install.sh          # Pasang ke /usr
+  sudo ./install.sh          # Install ke /usr
   # atau tanpa sudo:
-  ./install.sh --user        # Pasang ke ~/.local
+  ./install.sh --user        # Install ke ~/.local
   ```
 
 ### 2. Daftarkan Shortcut Keyboard (`Ctrl+Alt+Space`) & Jalankan
@@ -66,10 +66,10 @@ Unduh file rilis dari halaman **[GitHub Releases](https://github.com/muktiaji13/
 # Daftarkan shortcut global Ctrl+Alt+Space otomatis di desktop kamu:
 banyux-quick-action --register-shortcut "<Ctrl><Alt>space"
 
-# Buka / tutup jendela Quick Action:
+# Buka / tutup window Quick Action:
 banyux-quick-action --toggle
 
-# Cek kesehatan integrasi desktop & runtime workflow:
+# Cek status integrasi desktop & runtime workflow:
 banyux-quick-action --doctor
 ```
 
@@ -82,9 +82,9 @@ banyux-quick-action --doctor
   - `Apps` (`app:`): Standards-compliant XDG `.desktop` discovery (`Hidden`/`NoDisplay` override shadowing, `OnlyShowIn`/`NotShowIn`, `TryExec`, shell-free field-code expansion).
   - `Files` (`file:`) & `Folders` (`dir:`): Bounded (`max_depth = 4`, `max_entries = 4,000`), `O_NOFOLLOW` symlink-safe user directory scanner.
   - `System` (`sys:`): Lock Screen, Open Terminal, Open File Manager, BANYUX Control Center, and confirmation-gated Logout, Reboot, and Shutdown.
-  - `Settings` (`set:`): Direct `powerprofilesctl` profile switching (`AppliedDirectly`) and honest desktop settings panel launchers (`OpenedSettingsPage`).
+  - `Settings` (`set:`): Direct `powerprofilesctl` profile switching (`AppliedDirectly`) and desktop settings panel launchers (`OpenedSettingsPage`).
   - `Custom` (`custom:`): User-defined structured `argv` shortcuts (`~/.config/banyux/quick-action/config.json`) with favorites (`Ctrl+D`) and recent-usage boost.
-  - `Workflows` (`wf:`): Built-in & allowlisted **MukutistSh (`.mkti`)** polyglot OS workflows (`@c + @python`, `@go + @sh`, `@cpp + @sql`, `@sh + @rust`) with precompiled native ELF blocks (no `gcc`, `g++`, `go`, or `rustc` required on target Linux machines!) and `setsid`/`killpg` process-group cancellation.
+  - `Workflows` (`wf:`): Built-in & allowlisted **MukutistSh (`.mkti`)** polyglot OS workflows (`@c + @python`, `@go + @sh`, `@cpp + @sql`, `@sh + @rust`) with precompiled native ELF blocks (no `gcc`, `g++`, `go`, or `rustc` required on target Linux machines) and `setsid`/`killpg` process-group cancellation.
 
 ---
 

@@ -1,4 +1,4 @@
-# BANYUX Quick Action — Architecture
+# BANYUX Quick Action: Architecture
 
 ## 1. Component Overview
 

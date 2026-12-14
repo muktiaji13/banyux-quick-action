@@ -1,7 +1,7 @@
 # Security Model
 
 1. **Root Execution Refused:** `banyux-quick-action` exits immediately if `geteuid() == 0`, preventing accidental privileged execution from a desktop launcher.
-2. **Zero Shell Command Construction:** `.desktop` `Exec=` lines are tokenized and field-code expanded in Rust (`src/execution/desktop_exec.rs`) and spawned directly with `std::process::Command::new(program).args(args)`—never passed to `sh -c`.
+2. **Zero Shell Command Construction:** `.desktop` `Exec=` lines are tokenized and field-code expanded in Rust (`src/execution/desktop_exec.rs`) and spawned directly with `std::process::Command::new(program).args(args)`, never passed to `sh -c`.
 3. **Custom Action Privilege & Traversal Guards:** Custom actions reject privilege-escalation wrappers (`sudo`, `pkexec`, `su`, `doas`, `run0`), raw shell interpreters (`sh`, `bash`, `zsh`, `dash`), NUL/control bytes, and relative `.`/`..` path segments.
 4. **Symlink-Proof `O_NOFOLLOW` I/O & Search Containment:**
    - Configuration and history files use component-by-component `openat(..., O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)` + `fchmod(0600)` + `fdatasync` + `renameat`, rejecting symlinked directories and `/.` dot-segment bypasses.

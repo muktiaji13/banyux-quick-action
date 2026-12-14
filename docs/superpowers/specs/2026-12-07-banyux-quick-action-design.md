@@ -1,16 +1,16 @@
-# BANYUX Quick Action — Architecture, Security Model & MVP Design Specification
+# BANYUX Quick Action: Architecture, Security Model & MVP Design Specification
 
 - **Project Name:** BANYUX Quick Action (`banyux-quick-action`, App ID `org.banyux.QuickAction`)
 - **Target Repository:** `/home/mukti/Projects/SO/banyux-quick-action` (standalone repository in the BANYUX OS suite)
 - **License:** `GPL-3.0-or-later` (`Copyright (C) 2026 Mukutist`; links `mukutistsh = "0.1.0"` from crates.io under MIT)
 - **Primary Stack:** Native Rust (Edition 2021, stable toolchain, zero `.unwrap()`/`.expect()` in repository production code) + GTK4 (`v4_10`) + Embedded `mukutistsh = "0.1.0"` Polyglot Workflow Engine
-- **Target Hardware Baseline:** Intel Celeron N4020 (2C/2T, Intel UHD Graphics 600, 4–8 GB RAM, Ubuntu 24.04 LTS / BANYUX OS & standard Linux desktops)
+- **Target Hardware Baseline:** Intel Celeron N4020 (2C/2T, Intel UHD Graphics 600, 4-8 GB RAM, Ubuntu 24.04 LTS / BANYUX OS & standard Linux desktops)
 
 ---
 
 ## 1. Intent & Why
 
-BANYUX OS already provides deep system management via **BANYUX Control Center** (`banyux-control-center`) and hardware-aware tuning via **BANYUX System Tuner** (`banyux-tuner`). Users still need a single, instant, keyboard-first desktop entry point (`Alt+Space`) to launch applications, open user files/folders, trigger everyday OS/settings actions, run personal shortcuts, and execute multi-language OS automation workflows—without opening menus or terminals, and without running a permanent background daemon.
+BANYUX OS already provides deep system management via **BANYUX Control Center** (`banyux-control-center`) and hardware-aware tuning via **BANYUX System Tuner** (`banyux-tuner`). Users still need a single, instant, keyboard-first desktop entry point (`Alt+Space`) to launch applications, open user files/folders, trigger everyday OS/settings actions, run personal shortcuts, and execute multi-language OS automation workflows without opening menus or terminals, and without running a permanent background daemon.
 
 The owner chose **Option A (Integrated Hybrid Architecture)**: a native Rust + GTK4 launcher core for instant `< 5 ms` keystroke response and zero idle footprint, paired with the **`mukutistsh = "0.1.0"`** crate (published on crates.io) and a curated pack of OS-focused `.mkti` polyglot workflows (`@c`, `@cpp`, `@go`, `@rust`, `@sh`, `@python`, `@sql`) so the package installs cleanly onto any Linux distribution via `.deb` or `.tar.gz` without requiring a separate `mksh` installation.
 
@@ -45,7 +45,7 @@ The owner chose **Option A (Integrated Hybrid Architecture)**: a native Rust + G
 
 | Approach | Description | Trade-offs | Decision |
 |---|---|---|---|
-| **Option A: Integrated Hybrid (Rust/GTK4 Core + Embedded `mukutistsh` Crate + Built-in Precompiled OS `.mkti` Pack)** | Core UI, search, XDG discovery, bounded `O_NOFOLLOW` file scan, and safe action dispatcher are 100% native Rust/GTK4. `mukutistsh = "0.1.0"` is linked from crates.io to validate and execute registered `.mkti` workflows, shipping precompiled `@c`/`@cpp`/`@go`/`@rust` binaries alongside `@sh`/`@python`/`@sql` blocks. | `+1.5–2 MiB` binary size vs pure Rust, in exchange for zero external `mksh` install requirement, genuine polyglot OS showcase, and `< 5 ms` native Rust search speed. | **Selected by Owner** |
+| **Option A: Integrated Hybrid (Rust/GTK4 Core + Embedded `mukutistsh` Crate + Built-in Precompiled OS `.mkti` Pack)** | Core UI, search, XDG discovery, bounded `O_NOFOLLOW` file scan, and safe action dispatcher are 100% native Rust/GTK4. `mukutistsh = "0.1.0"` is linked from crates.io to validate and execute registered `.mkti` workflows, shipping precompiled `@c`/`@cpp`/`@go`/`@rust` binaries alongside `@sh`/`@python`/`@sql` blocks. | `+1.5-2 MiB` binary size vs pure Rust, in exchange for zero external `mksh` install requirement, genuine polyglot OS showcase, and `< 5 ms` native Rust search speed. | **Selected by Owner** |
 | **Option B: Pure Rust/GTK4 + External `mksh` Subprocess Only** | Links only `gtk4` and `libc`; shells out to `mksh` only if separately installed on `PATH`. | Smallest binary (`~2.5 MiB`), but `.mkti` workflows do nothing on standard Linux installs without manually installing `mukutistsh`, making the project 99% single-language Rust. | Rejected |
 | **Option C: Rust/GTK4 + Fixed `mksh bundle` Companion Executables Only** | Compiles fixed `.mkti` scripts into standalone companion ELF binaries at build time without embedding `mukutistsh`. | Works for fixed built-in scripts, but users cannot register or run their own `.mkti` workflows in `~/.config/banyux/quick-action/` without installing `mksh` separately. | Rejected |
 
@@ -55,24 +55,24 @@ The owner chose **Option A (Integrated Hybrid Architecture)**: a native Rust + G
 
 To keep the launcher genuinely multi-language around **OS & desktop systems work** without dragging in heavy web/enterprise runtimes (`node`, `php`, `pwsh`), Quick Action uses a deliberate 2-tier language split:
 
-### Tier 1 — Always-Instant Native Core (Rust)
+### Tier 1: Always-Instant Native Core (Rust)
 - **Rust (`gtk4`, `libc`, `serde`, `serde_json`, `sha2`, `mukutistsh`):** Window lifecycle, CSS styling, keyboard navigation, deterministic search & ranking, XDG `.desktop` parser & launcher, `O_NOFOLLOW` bounded file/folder scanner, system/settings/custom dispatchers, config & usage history persistence.
 
-### Tier 2 — Built-in Approved OS `.mkti` Workflows (`/usr/share/banyux-quick-action/workflows/` or `~/.local/share/...`)
+### Tier 2: Built-in Approved OS `.mkti` Workflows (`/usr/share/banyux-quick-action/workflows/` or `~/.local/share/...`)
 Each built-in workflow is a **single canonical `.mkti` file** validated via SHA-256 and gated honestly by `mukutistsh::runtime::resolver`:
 
-1. **`wf.os.health-snapshot` (`system_snapshot.mkti` — `@c` + `@python`):**
-   - `@c` block calls Linux `sysinfo(2)` and `statvfs(3)` directly for zero-overhead kernel uptime, load averages, RAM/swap free ratios, and `/` disk headroom, emitting JSON via `mukti_emit_raw(...)` (**precompiled ELF shipped in package — no `gcc` required on target OS**).
+1. **`wf.os.health-snapshot` (`system_snapshot.mkti`, `@c` + `@python`):**
+   - `@c` block calls Linux `sysinfo(2)` and `statvfs(3)` directly for zero-overhead kernel uptime, load averages, RAM/swap free ratios, and `/` disk headroom, emitting JSON via `mukti_emit_raw(...)` (**precompiled ELF shipped in package; no `gcc` required on target OS**).
    - `@python` block formats a concise diagnostic summary + JSON payload displayed in Quick Action's execution feedback drawer (`python3` is preinstalled on Ubuntu/BANYUX/Debian/Fedora and listed in `.deb` `Recommends:`).
-2. **`wf.os.port-inspector` (`listening_ports.mkti` — `@go` + `@sh`):**
-   - `@go` block parses `/proc/net/tcp`, `/proc/net/tcp6`, and `/proc/net/udp` directly in native Go (**precompiled ELF shipped in package — no `go` toolchain required on target OS**) to list active local listening ports cleanly without root.
-   - `@sh` block enriches desktop hostname/interface context and emits structured summary lines (requires only POSIX `/bin/sh` — runs on 100% of Linux installations).
-3. **`wf.os.storage-audit` (`home_storage_brief.mkti` — `@cpp` + `@sql`):**
-   - `@cpp` block scans top-level XDG user directories (`Downloads`, `.cache`, `.local/share/Trash`) safely with `lstat` (`O_NOFOLLOW` semantics, bounded depth, **precompiled ELF — no `g++` required on target OS**).
+2. **`wf.os.port-inspector` (`listening_ports.mkti`, `@go` + `@sh`):**
+   - `@go` block parses `/proc/net/tcp`, `/proc/net/tcp6`, and `/proc/net/udp` directly in native Go (**precompiled ELF shipped in package; no `go` toolchain required on target OS**) to list active local listening ports cleanly without root.
+   - `@sh` block enriches desktop hostname/interface context and emits structured summary lines (requires only POSIX `/bin/sh`, so it runs on 100% of Linux installations).
+3. **`wf.os.storage-audit` (`home_storage_brief.mkti`, `@cpp` + `@sql`):**
+   - `@cpp` block scans top-level XDG user directories (`Downloads`, `.cache`, `.local/share/Trash`) safely with `lstat` (`O_NOFOLLOW` semantics, bounded depth, **precompiled ELF; no `g++` required on target OS**).
    - `@sql` block aggregates byte totals and records a lightweight timestamped snapshot in `~/.local/share/banyux/quick-action/workflow_audit.db` (`sqlite3` is listed in `.deb` `Recommends:`; if `sqlite3` is absent on a minimal system, `mukutistsh::runtime::resolver` marks this workflow `Unavailable (Missing runtime: sqlite3)` cleanly without failing the launcher).
-4. **`wf.os.tuner-status` (`banyux_ecosystem_bridge.mkti` — `@sh` + `@rust`):**
+4. **`wf.os.tuner-status` (`banyux_ecosystem_bridge.mkti`, `@sh` + `@rust`):**
    - `@sh` detects installed BANYUX ecosystem tools (`banyux-control-center`, `banyux-tuner`).
-   - `@rust` (**precompiled ELF — no `rustc` required on target OS**) summarizes `banyux-tuner inspect --json` (or live `/sys/devices/system/cpu/cpufreq` state if `banyux-tuner` is absent; requires only `/bin/sh` — runs on 100% of Linux installations).
+   - `@rust` (**precompiled ELF; no `rustc` required on target OS**) summarizes `banyux-tuner inspect --json` (or live `/sys/devices/system/cpu/cpufreq` state if `banyux-tuner` is absent; requires only `/bin/sh` and runs on 100% of Linux installations).
 
 ---
 
@@ -158,7 +158,7 @@ banyux-quick-action/
 
 ---
 
-## 7. Security Boundaries, Shortcut Strategy & Milestones 0–8
+## 7. Security Boundaries, Shortcut Strategy & Milestones 0-8
 
 - **Security Invariants:** Refuses `geteuid() == 0`; zero `sh -c` command interpolation anywhere; `O_NOFOLLOW` bounded user-dir file search (`max_depth = 4`, `max_entries = 4,000`, skips hidden dotdirs); explicit confirmation modal for `Logout`/`Reboot`/`Shutdown`; allowlisted `.mkti` workflows only (`O_NOFOLLOW` + non-world-writable + optional SHA-256 pin).
 - **Honest Shortcut Registration (`Alt+Space`):** Single-instance D-Bus toggle (`banyux-quick-action --toggle`) + opt-in GNOME `gsettings` keybinding installer (`--register-shortcut`) that checks `activate-window-menu` `<Alt>space` conflicts first, plus copy-pasteable config guides (`--doctor`) for KDE, XFCE, Sway, and Hyprland.

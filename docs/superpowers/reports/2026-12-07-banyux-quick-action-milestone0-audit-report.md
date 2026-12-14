@@ -1,4 +1,4 @@
-# BANYUX Quick Action — Milestone 0 Ecosystem & Technical Feasibility Audit
+# BANYUX Quick Action: Milestone 0 Ecosystem & Technical Feasibility Audit
 
 - **Date:** 2026-12-07
 - **Target Repository:** `/home/mukti/Projects/SO/banyux-quick-action`

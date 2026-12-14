@@ -1,6 +1,6 @@
 # BANYUX Quick Action v0.1.0
 
-**BANYUX Quick Action** (`org.banyux.QuickAction`) is a fast, keyboard-first native Rust + GTK4 Desktop Action Launcher & Command Palette for **BANYUX OS**, **Ubuntu 24.04 LTS**, and compatible Linux desktops—featuring an embedded **MukutistSh (`.mkti`)** polyglot workflow engine with precompiled OS workflows.
+**BANYUX Quick Action** (`org.banyux.QuickAction`) is a fast, keyboard-first native Rust + GTK4 Desktop Action Launcher & Command Palette for **BANYUX OS**, **Ubuntu 24.04 LTS**, and compatible Linux desktops, with an embedded **MukutistSh (`.mkti`)** polyglot workflow engine and precompiled OS workflows.
 
 ## Key Features (v0.1.0)
 
